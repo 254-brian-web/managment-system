@@ -1,0 +1,62 @@
+# Unity SACCO Membership Records
+
+Phase 1 foundation for the Digital Membership Records Management System for Unity SACCO, Kisumu County. This phase establishes the Laravel application, MySQL connection, core schema, role-aware authentication, initial staff screens, and automated tests. Member workflows and later modules are intentionally not implemented yet.
+
+## Requirements
+
+- XAMPP with PHP 8.2 or newer and MySQL/MariaDB
+- Composer (this workspace was bootstrapped with a local `composer.phar`; install Composer or add the helper locally for a fresh checkout)
+- PHP extensions: OpenSSL, PDO MySQL, Mbstring, Fileinfo, DOM/XML; load ZIP for Composer with `-d extension=zip` if the XAMPP PHP configuration does not enable it
+
+The Phase 1 layout uses static CSS and JavaScript in `public/`, so Node/npm is not required to run this milestone. The project remains ready for Vite where later development needs it.
+
+## Local setup
+
+Start Apache and MySQL in the XAMPP Control Panel. Create the development database once:
+
+```powershell
+& 'C:\xampp\mysql\bin\mysql.exe' --host=127.0.0.1 --user=root --execute="CREATE DATABASE IF NOT EXISTS unity_sacco CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+```
+
+For a fresh checkout, copy `.env.example` to `.env`, then configure `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD` for your local MySQL account. Set `SACCO_ADMIN_EMAIL` and `SACCO_ADMIN_PASSWORD` to the initial administrator credentials. Keep `.env` private; it is excluded from version control.
+
+Install dependencies, generate the application key, apply migrations, and create the administrator:
+
+```powershell
+& 'C:\xampp\php\php.exe' -d extension=zip composer.phar install
+& 'C:\xampp\php\php.exe' artisan key:generate
+& 'C:\xampp\php\php.exe' artisan migrate --force
+& 'C:\xampp\php\php.exe' artisan db:seed --force
+```
+
+Run the local server:
+
+```powershell
+& 'C:\xampp\php\php.exe' artisan serve
+```
+
+Open `http://127.0.0.1:8000`. The administrator email and password are the values in `.env`. Staff sign-up creates a pending account; an administrator approval workflow is planned for a later phase. Until approval, staff can see only the account-pending page.
+
+## Tests
+
+Run the Phase 1 test suite with:
+
+```powershell
+& 'C:\xampp\php\php.exe' vendor\bin\phpunit --testdox
+```
+
+Tests use an in-memory SQLite database and do not alter the local MySQL database.
+
+## Phase 1 security foundation
+
+Passwords use Laravel's hashed password cast. Authentication validates credentials, rotates the session identifier, records login/logout events, and rate-limits failed sign-ins. Five failed attempts lock a known account for 15 minutes. Sessions expire after 30 minutes of inactivity. Laravel web CSRF protection is enabled; security response headers are added; routes enforce administrator/staff roles; member documents are configured for private local storage. Public member verification is not exposed in this phase.
+
+For HTTPS deployment, set `SESSION_SECURE_COOKIE=true` and keep debug mode off. The local XAMPP setup uses HTTP, so its local cookie is not marked Secure.
+
+## Core database tables
+
+`users`, `members`, `qr_codes`, `documents`, `duplicate_flags`, `audit_logs`, and `import_batches`, plus Laravel's `sessions`, `password_reset_tokens`, `cache`, and queue tables. Foreign keys and indexes support the approved relationships. Duplicate match weights and threshold are recorded in `config/duplicates.php` for the later deterministic detection service: name 70%, phone 30%, review threshold 85%.
+
+## Phase 1 scope boundary
+
+The implemented screens are shared staff/admin sign-in, staff access request, account-pending status, and role-specific dashboard shells. Navigation items for later modules are visibly marked as forthcoming. Member management, duplicate detection/review, QR issuance/verification, CSV import, document workflows, full reporting, automated backups, and staff approval management remain for their planned phases.

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>@yield('title', 'Dashboard') · Unity SACCO</title>
+    <link rel="stylesheet" href="{{ asset('css/app.css') }}">
+    <script src="{{ asset('js/app.js') }}" defer></script>
+</head>
+<body class="app-shell">
+    <div class="mobile-scrim" data-nav-close></div>
+    <aside class="sidebar" id="primary-navigation" aria-label="Main navigation">
+        <a class="brand" href="{{ route('dashboard') }}">
+            <span class="brand-mark" aria-hidden="true">U</span>
+            <span><strong>Unity SACCO</strong><small>Membership Records</small></span>
+        </a>
+        <div class="nav-label">WORKSPACE</div>
+        <nav class="side-nav">
+            <a class="nav-link is-active" href="{{ route('dashboard') }}"><span class="nav-icon">▦</span>Dashboard</a>
+            <span class="nav-link is-disabled" aria-disabled="true" title="Planned for a later phase"><span class="nav-icon">♙</span>Members <small>Later phase</small></span>
+            <span class="nav-link is-disabled" aria-disabled="true" title="Planned for a later phase"><span class="nav-icon">＋</span>Register Member</span>
+            @if(auth()->user()->isAdministrator())
+                <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">◎</span>Duplicate Review</span>
+                <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">◷</span>Staff Management</span>
+            @endif
+            <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">▤</span>Reports</span>
+        </nav>
+        <div class="sidebar-footer">
+            <span class="status-dot"></span>
+            <span>Secure staff workspace</span>
+        </div>
+    </aside>
+
+    <div class="main-shell">
+        <header class="topbar">
+            <button class="icon-button menu-toggle" type="button" aria-label="Open navigation" aria-controls="primary-navigation" aria-expanded="false" data-nav-toggle>☰</button>
+            <div class="topbar-title">@yield('title', 'Dashboard')</div>
+            <div class="account-menu">
+                <span class="avatar" aria-hidden="true">{{ strtoupper(substr(auth()->user()->name, 0, 1)) }}</span>
+                <span class="account-copy"><strong>{{ auth()->user()->name }}</strong><small>{{ auth()->user()->role === 'admin' ? 'Administrator' : 'Staff' }}</small></span>
+                <form method="POST" action="{{ route('logout') }}">@csrf<button class="button button-quiet button-small" type="submit">Sign out</button></form>
+            </div>
+        </header>
+        <main class="page-content">
+            @yield('content')
+        </main>
+    </div>
+</body>
+</html>
