@@ -27,6 +27,11 @@ class MemberPolicy
         return $this->viewAny($user);
     }
 
+    public function changeStatus(User $user, Member $member): bool
+    {
+        return $this->viewAny($user);
+    }
+
     public function delete(User $user, Member $member): bool
     {
         return $user->isAdministrator();

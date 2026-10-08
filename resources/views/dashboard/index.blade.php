@@ -23,7 +23,7 @@
         <section class="panel quick-panel">
             <div class="panel-heading"><div><h2>Quick Actions</h2><p class="muted">Common staff tasks</p></div></div>
             <div class="quick-actions">
-                <div class="quick-action is-upcoming"><span>＋</span><div><strong>Register Member</strong><small>Available in the member module phase</small></div></div>
+                <a class="quick-action" href="{{ route('members.create') }}"><span>+</span><div><strong>Register Member</strong><small>Add a member to the SACCO register</small></div></a>
                 @if($isAdmin)<div class="quick-action is-upcoming"><span>◎</span><div><strong>Review Duplicates</strong><small>Available in the duplicate review phase</small></div></div>@endif
                 <div class="quick-action is-upcoming"><span>⇧</span><div><strong>Import CSV</strong><small>Available in the import phase</small></div></div>
             </div>

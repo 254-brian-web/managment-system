@@ -1,0 +1,267 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AuditLog;
+use App\Models\Member;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class MemberManagementTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_staff_can_register_a_member_and_registration_is_audited(): void
+    {
+        $staff = User::factory()->create();
+        $otherStaff = User::factory()->create();
+
+        $this->actingAs($staff)->post(route('members.store'), $this->validMember([
+            'created_by' => $otherStaff->id,
+        ]))
+            ->assertRedirect();
+
+        $member = Member::where('member_number', 'US-0001')->firstOrFail();
+        $this->assertSame($staff->id, $member->created_by);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'member.created',
+            'record_type' => Member::class,
+            'record_id' => $member->id,
+            'user_id' => $staff->id,
+        ]);
+    }
+
+    public function test_invalid_member_identifiers_are_rejected(): void
+    {
+        $staff = User::factory()->create();
+
+        $this->actingAs($staff)->from(route('members.create'))->post(route('members.store'), $this->validMember([
+            'national_id' => '1234',
+            'phone' => '12345',
+        ]))->assertRedirect(route('members.create'))
+            ->assertSessionHasErrors(['national_id', 'phone']);
+
+        $this->assertDatabaseCount('members', 0);
+    }
+
+    public function test_duplicate_member_number_is_rejected(): void
+    {
+        $staff = User::factory()->create();
+        $this->createMember(['member_number' => 'US-0001']);
+
+        $this->actingAs($staff)->from(route('members.create'))->post(route('members.store'), $this->validMember())
+            ->assertRedirect(route('members.create'))
+            ->assertSessionHasErrors('member_number');
+    }
+
+    public function test_duplicate_national_id_is_rejected(): void
+    {
+        $staff = User::factory()->create();
+        $this->createMember(['national_id' => '12345678']);
+
+        $this->actingAs($staff)->from(route('members.create'))->post(route('members.store'), $this->validMember())
+            ->assertRedirect(route('members.create'))
+            ->assertSessionHasErrors('national_id');
+    }
+
+    public function test_edit_rejects_another_members_member_number(): void
+    {
+        $staff = User::factory()->create();
+        $first = $this->createMember(['member_number' => 'US-0001']);
+        $second = $this->createMember(['member_number' => 'US-0002', 'national_id' => '87654321']);
+
+        $this->actingAs($staff)->from(route('members.edit', $first))
+            ->put(route('members.update', $first), $this->validMember([
+                'member_number' => $second->member_number,
+                'national_id' => $first->national_id,
+            ]))
+            ->assertRedirect(route('members.edit', $first))
+            ->assertSessionHasErrors('member_number');
+
+        $this->assertSame('US-0001', $first->fresh()->member_number);
+    }
+
+    public function test_edit_rejects_another_members_national_id(): void
+    {
+        $staff = User::factory()->create();
+        $first = $this->createMember(['member_number' => 'US-0001']);
+        $second = $this->createMember(['member_number' => 'US-0002', 'national_id' => '87654321']);
+
+        $this->actingAs($staff)->from(route('members.edit', $first))
+            ->put(route('members.update', $first), $this->validMember([
+                'member_number' => $first->member_number,
+                'national_id' => $second->national_id,
+            ]))
+            ->assertRedirect(route('members.edit', $first))
+            ->assertSessionHasErrors('national_id');
+
+        $this->assertSame('12345678', $first->fresh()->national_id);
+    }
+
+    public function test_member_list_search_and_status_filter_work(): void
+    {
+        $staff = User::factory()->create();
+        $this->createMember(['member_number' => 'US-001', 'full_name' => 'Amina Otieno']);
+        $this->createMember(['member_number' => 'US-002', 'full_name' => 'Peter Ouma', 'national_id' => '87654321', 'phone' => '0712345679', 'status' => 'inactive']);
+
+        $this->actingAs($staff)->get(route('members.index'))
+            ->assertOk()->assertSee('Amina Otieno')->assertSee('Peter Ouma');
+
+        $this->actingAs($staff)->get(route('members.index', ['search' => 'US-002', 'status' => 'inactive']))
+            ->assertOk()->assertSee('Peter Ouma')->assertDontSee('Amina Otieno');
+    }
+
+    public function test_staff_can_open_member_registration_and_edit_forms(): void
+    {
+        $staff = User::factory()->create();
+        $member = $this->createMember();
+
+        $this->actingAs($staff)->get(route('members.create'))
+            ->assertOk()->assertSee('Register member')->assertSee('National ID');
+        $this->actingAs($staff)->get(route('members.edit', $member))
+            ->assertOk()->assertSee('Edit member')->assertSee('Amina Otieno');
+    }
+
+    public function test_member_profile_shows_details_and_audit_history(): void
+    {
+        $staff = User::factory()->create();
+        $member = $this->createMember(['full_name' => 'Amina Otieno']);
+        AuditLog::create([
+            'user_id' => $staff->id,
+            'action' => 'member.created',
+            'record_type' => Member::class,
+            'record_id' => $member->id,
+            'details' => ['fields' => ['member_number', 'full_name']],
+            'created_at' => now(),
+        ]);
+
+        $this->actingAs($staff)->get(route('members.show', $member))
+            ->assertOk()->assertSee('Amina Otieno')->assertSee('12345678')->assertSee('Member information')->assertSee('Record history');
+    }
+
+    public function test_member_can_be_edited_and_existing_unique_values_are_allowed(): void
+    {
+        $staff = User::factory()->create();
+        $otherStaff = User::factory()->create();
+        $member = $this->createMember(['full_name' => 'Amina Otieno']);
+        $member->created_by = $staff->id;
+        $member->save();
+        $data = $this->validMember([
+            'full_name' => 'Amina O. Otieno',
+            'national_id' => $member->national_id,
+            'member_number' => $member->member_number,
+            'created_by' => $otherStaff->id,
+            'status' => 'inactive',
+        ]);
+
+        $this->actingAs($staff)->put(route('members.update', $member), $data)
+            ->assertRedirect(route('members.show', $member));
+
+        $this->assertSame('Amina O. Otieno', $member->fresh()->full_name);
+        $this->assertSame($staff->id, $member->fresh()->created_by);
+        $this->assertSame('active', $member->fresh()->status);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'member.updated', 'record_id' => $member->id]);
+    }
+
+    public function test_member_status_can_be_changed_and_is_audited(): void
+    {
+        $staff = User::factory()->create();
+        $member = $this->createMember(['status' => 'active']);
+
+        $this->actingAs($staff)->patch(route('members.status', $member), ['status' => 'inactive'])
+            ->assertRedirect(route('members.show', $member));
+
+        $this->assertSame('inactive', $member->fresh()->status);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'member.status_changed', 'record_id' => $member->id]);
+    }
+
+    public function test_no_op_updates_do_not_change_timestamps_or_create_audit_events(): void
+    {
+        $staff = User::factory()->create();
+        $member = $this->createMember();
+        $originalUpdatedAt = $member->updated_at->toDateTimeString();
+
+        $this->travel(1)->minute();
+        $unchangedData = $this->validMember([
+            'national_id' => $member->national_id,
+            'member_number' => $member->member_number,
+            'email' => $member->email,
+        ]);
+        unset($unchangedData['status']);
+
+        $this->actingAs($staff)->put(route('members.update', $member), $unchangedData)
+            ->assertRedirect(route('members.show', $member));
+        $this->actingAs($staff)->patch(route('members.status', $member), ['status' => $member->status])
+            ->assertRedirect(route('members.show', $member));
+
+        $this->assertSame($originalUpdatedAt, $member->fresh()->updated_at->toDateTimeString());
+        $this->assertDatabaseCount('audit_logs', 0);
+        $this->travelBack();
+    }
+
+    public function test_pending_staff_and_guests_cannot_access_member_management(): void
+    {
+        $member = $this->createMember();
+
+        $this->get(route('members.index'))->assertRedirect(route('login'));
+
+        $pending = User::factory()->create(['status' => 'pending']);
+        $this->actingAs($pending)->get(route('members.index'))->assertForbidden();
+        $this->actingAs($pending)->get(route('members.create'))->assertForbidden();
+        $this->actingAs($pending)->post(route('members.store'), $this->validMember(['member_number' => 'US-0002']))->assertForbidden();
+        $this->actingAs($pending)->get(route('members.show', $member))->assertForbidden();
+        $this->actingAs($pending)->put(route('members.update', $member), $this->validMember(['member_number' => 'US-0001']))->assertForbidden();
+        $this->actingAs($pending)->patch(route('members.status', $member), ['status' => 'inactive'])->assertForbidden();
+        $this->assertDatabaseCount('members', 1);
+    }
+
+    public function test_authenticated_user_with_unsupported_role_cannot_access_member_management(): void
+    {
+        $member = $this->createMember();
+        $user = User::factory()->create(['role' => 'member', 'status' => 'active']);
+
+        $this->assertTrue($user->isApproved());
+
+        $this->actingAs($user)->get(route('members.index'))->assertForbidden();
+        $this->actingAs($user)->get(route('members.create'))->assertForbidden();
+        $this->actingAs($user)->post(route('members.store'), $this->validMember(['member_number' => 'US-0002']))->assertForbidden();
+        $this->actingAs($user)->get(route('members.show', $member))->assertForbidden();
+        $this->actingAs($user)->get(route('members.edit', $member))->assertForbidden();
+        $this->actingAs($user)->put(route('members.update', $member), $this->validMember())->assertForbidden();
+        $this->actingAs($user)->patch(route('members.status', $member), ['status' => 'inactive'])->assertForbidden();
+        $this->assertDatabaseCount('members', 1);
+    }
+
+    private function validMember(array $overrides = []): array
+    {
+        return array_merge([
+            'member_number' => 'US-0001',
+            'full_name' => 'Amina Otieno',
+            'national_id' => '12345678',
+            'phone' => '0712345678',
+            'email' => 'amina@example.com',
+            'date_of_birth' => '1990-06-15',
+            'gender' => 'Female',
+            'residence' => 'Kisumu',
+            'joined_at' => now()->subMonth()->toDateString(),
+            'status' => 'active',
+        ], $overrides);
+    }
+
+    private function createMember(array $overrides = []): Member
+    {
+        return Member::create(array_merge([
+            'member_number' => 'US-0001',
+            'full_name' => 'Amina Otieno',
+            'national_id' => '12345678',
+            'phone' => '0712345678',
+            'email' => null,
+            'date_of_birth' => '1990-06-15',
+            'gender' => 'Female',
+            'residence' => 'Kisumu',
+            'joined_at' => now()->subMonth()->toDateString(),
+            'status' => 'active',
+        ], $overrides));
+    }
+}

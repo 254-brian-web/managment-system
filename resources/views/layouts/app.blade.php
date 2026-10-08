@@ -17,14 +17,14 @@
         </a>
         <div class="nav-label">WORKSPACE</div>
         <nav class="side-nav">
-            <a class="nav-link is-active" href="{{ route('dashboard') }}"><span class="nav-icon">▦</span>Dashboard</a>
-            <span class="nav-link is-disabled" aria-disabled="true" title="Planned for a later phase"><span class="nav-icon">♙</span>Members <small>Later phase</small></span>
-            <span class="nav-link is-disabled" aria-disabled="true" title="Planned for a later phase"><span class="nav-icon">＋</span>Register Member</span>
+            <a class="nav-link {{ request()->routeIs('dashboard', 'admin.dashboard', 'staff.dashboard') ? 'is-active' : '' }}" href="{{ route('dashboard') }}"><span class="nav-icon">D</span>Dashboard</a>
+            <a class="nav-link {{ request()->routeIs('members.index', 'members.show', 'members.edit') ? 'is-active' : '' }}" href="{{ route('members.index') }}"><span class="nav-icon">M</span>Members</a>
+            <a class="nav-link {{ request()->routeIs('members.create') ? 'is-active' : '' }}" href="{{ route('members.create') }}"><span class="nav-icon">+</span>Register Member</a>
             @if(auth()->user()->isAdministrator())
-                <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">◎</span>Duplicate Review</span>
-                <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">◷</span>Staff Management</span>
+                <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">D</span>Duplicate Review</span>
+                <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">S</span>Staff Management</span>
             @endif
-            <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">▤</span>Reports</span>
+            <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">R</span>Reports</span>
         </nav>
         <div class="sidebar-footer">
             <span class="status-dot"></span>

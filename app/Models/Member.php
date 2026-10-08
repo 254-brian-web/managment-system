@@ -14,7 +14,7 @@ class Member extends Model
 
     protected $fillable = [
         'member_number', 'full_name', 'national_id', 'phone', 'email',
-        'date_of_birth', 'gender', 'residence', 'joined_at', 'status', 'created_by',
+        'date_of_birth', 'gender', 'residence', 'joined_at', 'status',
     ];
 
     protected function casts(): array
