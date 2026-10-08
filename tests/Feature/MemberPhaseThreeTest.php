@@ -1,0 +1,301 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Member;
+use App\Models\QrCode;
+use App\Models\User;
+use App\Models\ImportBatch;
+use App\Services\QrCodeService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class MemberPhaseThreeTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_new_member_gets_a_private_opaque_qr_code(): void
+    {
+        config(['app.key' => 'base64:'.base64_encode(str_repeat('q', 32))]);
+        $staff = User::factory()->create();
+        $data = $this->validMember();
+
+        $this->actingAs($staff)->post(route('members.store'), $data)->assertRedirect();
+        $member = Member::firstOrFail();
+        $qr = QrCode::where('member_id', $member->id)->firstOrFail();
+        $this->assertSame(64, strlen($qr->token_hash));
+        $this->assertArrayNotHasKey('token_hash', $qr->toArray());
+        $opaqueToken = hash_hmac('sha256', 'unity-sacco-member:'.$member->id, str_repeat('q', 32));
+        $this->assertSame(hash('sha256', $opaqueToken), $qr->token_hash);
+
+        $response = $this->actingAs($staff)->get(route('members.qr.show', $member))->assertOk();
+        $response->assertHeader('Content-Type', 'image/svg+xml; charset=UTF-8');
+        $this->assertStringContainsString('<svg', $response->getContent());
+        foreach ([$member->full_name, $member->national_id, $member->phone, $member->email, $member->residence] as $privateValue) {
+            $this->assertStringNotContainsString($privateValue, $response->getContent());
+        }
+        $this->assertNotSame($opaqueToken, $qr->token_hash);
+    }
+
+    public function test_qr_image_requires_an_authorized_session(): void
+    {
+        $member = $this->createMember();
+        $this->get(route('members.qr.show', $member))->assertRedirect(route('login'));
+        $unsupported = User::factory()->create(['role' => 'member']);
+        $this->actingAs($unsupported)->get(route('members.qr.show', $member))->assertForbidden();
+    }
+
+    public function test_member_search_includes_email(): void
+    {
+        $staff = User::factory()->create();
+        $this->createMember(['email' => 'unique-contact@unity.test']);
+        $this->actingAs($staff)->get(route('members.index', ['search' => 'unique-contact@unity.test']))
+            ->assertOk()->assertSee('Amina Otieno');
+    }
+
+    public function test_documents_are_stored_privately_and_scoped_to_the_member(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $member = $this->createMember();
+        $other = $this->createMember(['member_number' => 'US-0002', 'national_id' => '87654321']);
+
+        $this->actingAs($staff)->post(route('members.documents.store', $member), [
+            'document' => UploadedFile::fake()->create('identity.pdf', 20, 'application/pdf'),
+            'category' => 'identity',
+        ])->assertRedirect();
+
+        $document = $member->documents()->firstOrFail();
+        Storage::disk('local')->assertExists($document->storage_path);
+        $this->actingAs($staff)->get(route('members.documents.download', [$member, $document]))->assertOk();
+        $this->actingAs($staff)->get(route('members.documents.download', [$other, $document]))->assertNotFound();
+        $this->assertDatabaseHas('audit_logs', ['action' => 'member.document_uploaded', 'record_id' => $member->id]);
+    }
+
+    public function test_document_upload_validates_file_type_and_role(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $member = $this->createMember();
+        $this->actingAs($staff)->from(route('members.show', $member))->post(route('members.documents.store', $member), [
+            'document' => UploadedFile::fake()->create('script.php', 10, 'text/php'),
+        ])->assertRedirect(route('members.show', $member))->assertSessionHasErrors('document');
+
+        $pending = User::factory()->create(['status' => 'pending']);
+        $this->actingAs($pending)->post(route('members.documents.store', $member), [
+            'document' => UploadedFile::fake()->create('identity.pdf', 10, 'application/pdf'),
+        ])->assertForbidden();
+    }
+
+    public function test_document_upload_rejects_files_over_five_megabytes(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $member = $this->createMember();
+
+        $this->actingAs($staff)->from(route('members.show', $member))->post(route('members.documents.store', $member), [
+            'document' => UploadedFile::fake()->create('large.pdf', 5121, 'application/pdf'),
+        ])->assertRedirect(route('members.show', $member))->assertSessionHasErrors('document');
+        $this->assertDatabaseCount('documents', 0);
+    }
+
+    public function test_document_delete_requires_admin_and_checks_parent_member(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $member = $this->createMember();
+        $otherMember = $this->createMember(['member_number' => 'US-0002', 'national_id' => '87654321']);
+        $this->actingAs($staff)->post(route('members.documents.store', $member), [
+            'document' => UploadedFile::fake()->create('identity.pdf', 20, 'application/pdf'),
+        ])->assertRedirect();
+        $document = $member->documents()->firstOrFail();
+
+        $this->actingAs($staff)->delete(route('members.documents.destroy', [$member, $document]))->assertForbidden();
+        $this->actingAs($admin)->delete(route('members.documents.destroy', [$otherMember, $document]))->assertNotFound();
+        Storage::disk('local')->assertExists($document->storage_path);
+        $this->assertDatabaseHas('documents', ['id' => $document->id]);
+
+        $this->actingAs($admin)->delete(route('members.documents.destroy', [$member, $document]))->assertRedirect();
+        Storage::disk('local')->assertMissing($document->storage_path);
+        $this->assertDatabaseMissing('documents', ['id' => $document->id]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'member.document_deleted', 'record_id' => $member->id]);
+    }
+
+    public function test_document_upload_compensates_if_database_audit_write_fails(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $member = $this->createMember();
+        $this->mock(\App\Services\AuditLogger::class)->shouldReceive('record')->once()->andThrow(new \RuntimeException('Audit storage failed.'));
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->actingAs($staff)->post(route('members.documents.store', $member), [
+                'document' => UploadedFile::fake()->create('identity.pdf', 20, 'application/pdf'),
+            ]);
+            $this->fail('The audit write exception should be propagated.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Audit storage failed.', $exception->getMessage());
+        }
+
+        $this->assertDatabaseCount('documents', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles('members/'.$member->id.'/documents'));
+    }
+
+    public function test_csv_import_reviews_then_imports_only_valid_records(): void
+    {
+        config(['app.key' => 'base64:'.base64_encode(str_repeat('i', 32))]);
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $this->createMember();
+        $csv = "member_number,full_name,national_id,phone,email,date_of_birth,gender,residence,joined_at,status\n".
+            "US-0002,Peter Ouma,87654321,0712345679,peter@example.test,,,,2026-09-01,active\n".
+            "US-0001,Existing Member,11112222,0712345670,,,,,2026-09-01,active\n".
+            "US-0003,Grace Naliaka,76543210,0712345671,,,,,2026-09-02,active\n".
+            "US-0003,Duplicate Grace,76543211,0712345672,,,,,2026-09-03,active\n".
+            "US-0004,Invalid Member,bad-id,0712345673,,,,,2026-09-03,active\n";
+
+        $response = $this->actingAs($staff)->post(route('members.import.store'), [
+            'csv' => UploadedFile::fake()->createWithContent('roster.csv', $csv),
+        ])->assertRedirect();
+        $batch = \App\Models\ImportBatch::latest('id')->firstOrFail();
+        $this->assertSame(5, $batch->total_rows);
+        $this->assertSame(2, $batch->valid_rows);
+        $this->assertSame(2, $batch->duplicate_rows);
+        $this->assertSame(1, $batch->invalid_rows);
+        $this->assertSame('validated', $batch->status);
+        $stagedPath = $batch->summary['csv_path'];
+        Storage::disk('local')->assertExists($stagedPath);
+
+        $this->actingAs($staff)->get(route('members.import.show', $batch))->assertOk()->assertSee('Error report')->assertSee('national id field format is invalid');
+        $this->actingAs($staff)->post(route('members.import.confirm', $batch))->assertRedirect(route('members.import.show', $batch));
+        $this->assertSame('completed', $batch->fresh()->status);
+        $this->assertSame(2, $batch->fresh()->imported_rows);
+        $this->assertDatabaseHas('members', ['member_number' => 'US-0002', 'import_batch_id' => $batch->id]);
+        $this->assertDatabaseHas('members', ['member_number' => 'US-0003', 'full_name' => 'Grace Naliaka']);
+        $this->assertDatabaseHas('qr_codes', ['member_id' => Member::where('member_number', 'US-0002')->value('id')]);
+        Storage::disk('local')->assertMissing($stagedPath);
+        $this->assertArrayNotHasKey('csv_path', $batch->fresh()->summary);
+    }
+
+    public function test_csv_upload_rejects_executable_content_with_a_csv_extension(): void
+    {
+        $staff = User::factory()->create();
+        $this->actingAs($staff)->from(route('members.import'))->post(route('members.import.store'), [
+            'csv' => UploadedFile::fake()->createWithContent('payload.csv', "<?php echo 'not csv'; ?>"),
+        ])->assertRedirect(route('members.import'))->assertSessionHasErrors('csv');
+        $this->actingAs($staff)->from(route('members.import'))->post(route('members.import.store'), [
+            'csv' => UploadedFile::fake()->createWithContent('payload.csv', "const payload = 'script';"),
+        ])->assertRedirect(route('members.import'))->assertSessionHasErrors('csv');
+        $this->assertDatabaseCount('import_batches', 0);
+    }
+
+    public function test_csv_import_detects_duplicate_national_ids_within_the_file(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $csv = "member_number,full_name,national_id,phone,joined_at\n".
+            "US-0001,Amina Otieno,12345678,0712345678,2026-09-01\n".
+            "US-0002,Peter Ouma,12345678,0712345679,2026-09-02\n";
+        $this->actingAs($staff)->post(route('members.import.store'), [
+            'csv' => UploadedFile::fake()->createWithContent('roster.csv', $csv),
+        ])->assertRedirect();
+        $batch = ImportBatch::latest('id')->firstOrFail();
+        $this->assertSame(1, $batch->valid_rows);
+        $this->assertSame(1, $batch->duplicate_rows);
+        $this->assertStringContainsString('National ID already exists', implode(' ', $batch->summary['results'][1]['errors']));
+    }
+
+    public function test_csv_import_detects_national_id_already_in_register(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $this->createMember(['national_id' => '12345678']);
+        $csv = "member_number,full_name,national_id,phone,joined_at\nUS-0002,Peter Ouma,12345678,0712345679,2026-09-02\n";
+        $this->actingAs($staff)->post(route('members.import.store'), [
+            'csv' => UploadedFile::fake()->createWithContent('roster.csv', $csv),
+        ])->assertRedirect();
+        $batch = ImportBatch::latest('id')->firstOrFail();
+        $this->assertSame(0, $batch->valid_rows);
+        $this->assertSame(1, $batch->duplicate_rows);
+        $this->assertStringContainsString('National ID already exists', implode(' ', $batch->summary['results'][0]['errors']));
+    }
+
+    public function test_import_transaction_rolls_back_records_and_keeps_staged_csv_on_failure(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $existing = $this->createMember();
+        $csv = "member_number,full_name,national_id,phone,joined_at\nUS-0002,Peter Ouma,87654321,0712345679,2026-09-02\n";
+        $this->actingAs($staff)->post(route('members.import.store'), [
+            'csv' => UploadedFile::fake()->createWithContent('roster.csv', $csv),
+        ])->assertRedirect();
+        $batch = ImportBatch::latest('id')->firstOrFail();
+        $stagedPath = $batch->summary['csv_path'];
+        Storage::disk('local')->assertExists($stagedPath);
+
+        $this->mock(QrCodeService::class)->shouldReceive('ensureFor')->once()->andThrow(new \RuntimeException('QR persistence failed.'));
+        $this->withoutExceptionHandling();
+        try {
+            $this->actingAs($staff)->post(route('members.import.confirm', $batch));
+            $this->fail('The QR persistence exception should be propagated.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('QR persistence failed.', $exception->getMessage());
+        }
+
+        $this->assertSame(1, Member::count());
+        $this->assertDatabaseHas('members', ['id' => $existing->id]);
+        $this->assertDatabaseMissing('members', ['member_number' => 'US-0002']);
+        $this->assertSame('validated', $batch->fresh()->status);
+        $this->assertSame(0, \App\Models\AuditLog::where('action', 'member.created')->count());
+        Storage::disk('local')->assertExists($stagedPath);
+    }
+
+    public function test_import_page_expires_abandoned_staged_csv_after_thirty_days(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $path = 'imports/11111111-1111-4111-8111-111111111111.csv';
+        Storage::disk('local')->put($path, "staged data");
+        $batch = $staff->importBatches()->create([
+            'original_filename' => 'old.csv', 'status' => 'validated',
+            'summary' => ['csv_path' => $path, 'results' => []],
+        ]);
+        $batch->forceFill(['created_at' => now()->subDays(31)])->saveQuietly();
+
+        $this->actingAs($staff)->get(route('members.import'))->assertOk();
+        $this->assertSame('expired', $batch->fresh()->status);
+        $this->assertArrayNotHasKey('csv_path', $batch->fresh()->summary);
+        Storage::disk('local')->assertMissing($path);
+    }
+
+    public function test_import_batches_are_not_visible_to_other_staff(): void
+    {
+        $staff = User::factory()->create();
+        $otherStaff = User::factory()->create();
+        $batch = $staff->importBatches()->create(['original_filename' => 'records.csv', 'status' => 'validated']);
+        $this->actingAs($otherStaff)->get(route('members.import.show', $batch))->assertNotFound();
+        $this->actingAs($otherStaff)->post(route('members.import.confirm', $batch))->assertNotFound();
+    }
+
+    private function validMember(array $overrides = []): array
+    {
+        return array_merge([
+            'member_number' => 'US-0001', 'full_name' => 'Amina Otieno', 'national_id' => '12345678',
+            'phone' => '0712345678', 'email' => 'amina@example.com', 'date_of_birth' => '1990-06-15',
+            'gender' => 'Female', 'residence' => 'Kisumu', 'joined_at' => now()->subMonth()->toDateString(),
+            'status' => 'active',
+        ], $overrides);
+    }
+
+    private function createMember(array $overrides = []): Member
+    {
+        return Member::create(array_merge([
+            'member_number' => 'US-0001', 'full_name' => 'Amina Otieno', 'national_id' => '12345678',
+            'phone' => '0712345678', 'joined_at' => now()->subMonth()->toDateString(), 'status' => 'active',
+        ], $overrides));
+    }
+}

@@ -6,6 +6,8 @@ use App\Http\Requests\StoreMemberRequest;
 use App\Http\Requests\UpdateMemberRequest;
 use App\Models\Member;
 use App\Services\AuditLogger;
+use App\Services\QrCodeService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -33,7 +35,8 @@ class MemberController extends Controller
                 $query->where('member_number', 'like', "%{$search}%")
                     ->orWhere('full_name', 'like', "%{$search}%")
                     ->orWhere('national_id', 'like', "%{$search}%")
-                    ->orWhere('phone', 'like', "%{$search}%");
+                    ->orWhere('phone', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%");
             });
         }
 
@@ -56,13 +59,15 @@ class MemberController extends Controller
         return view('members.create');
     }
 
-    public function store(StoreMemberRequest $request, AuditLogger $auditLogger): RedirectResponse
+    public function store(StoreMemberRequest $request, AuditLogger $auditLogger, QrCodeService $qrCodes): RedirectResponse
     {
-        $member = $request->user()->registeredMembers()->create($request->validated());
+        $member = DB::transaction(function () use ($request, $auditLogger, $qrCodes): Member {
+            $member = $request->user()->registeredMembers()->create($request->validated());
+            $qrCodes->ensureFor($member, $request->user());
+            $auditLogger->record($request, 'member.created', $member, ['fields' => array_keys($request->validated())]);
 
-        $auditLogger->record($request, 'member.created', $member, [
-            'fields' => array_keys($request->validated()),
-        ]);
+            return $member;
+        });
 
         return redirect()->route('members.show', $member)->with('status', 'Member registered successfully.');
     }
@@ -71,7 +76,7 @@ class MemberController extends Controller
     {
         Gate::authorize('view', $member);
 
-        $member->load('registrar');
+        $member->load(['registrar', 'qrCode', 'documents.uploader']);
         $auditHistory = $member->auditLogs()->with('user')->latest('created_at')->limit(20)->get();
 
         return view('members.show', compact('member', 'auditHistory'));

@@ -5,6 +5,9 @@ use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\RegisteredStaffController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MemberController;
+use App\Http\Controllers\MemberDocumentController;
+use App\Http\Controllers\MemberImportController;
+use App\Http\Controllers\MemberQrCodeController;
 use Illuminate\Support\Facades\Auth;
 
 Route::redirect('/', '/login');
@@ -20,7 +23,16 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::view('/admin/dashboard', 'dashboard.index', ['isAdmin' => true])->middleware('role:admin')->name('admin.dashboard');
     Route::view('/staff/dashboard', 'dashboard.index', ['isAdmin' => false])->middleware('role:staff')->name('staff.dashboard');
+    Route::get('/members/import', [MemberImportController::class, 'index'])->name('members.import');
+    Route::post('/members/import', [MemberImportController::class, 'store'])->name('members.import.store');
+    Route::get('/members/import/{batch}', [MemberImportController::class, 'show'])->name('members.import.show');
+    Route::post('/members/import/{batch}/confirm', [MemberImportController::class, 'confirm'])->name('members.import.confirm');
     Route::resource('members', MemberController::class)->only(['index', 'create', 'store', 'show', 'edit', 'update']);
+    Route::post('/members/{member}/qr-code', [MemberQrCodeController::class, 'generate'])->name('members.qr.generate');
+    Route::get('/members/{member}/qr-code', [MemberQrCodeController::class, 'show'])->name('members.qr.show');
+    Route::post('/members/{member}/documents', [MemberDocumentController::class, 'store'])->name('members.documents.store');
+    Route::get('/members/{member}/documents/{document}', [MemberDocumentController::class, 'download'])->name('members.documents.download');
+    Route::delete('/members/{member}/documents/{document}', [MemberDocumentController::class, 'destroy'])->name('members.documents.destroy');
     Route::patch('/members/{member}/status', [MemberController::class, 'updateStatus'])->name('members.status');
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
 });

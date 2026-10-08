@@ -36,4 +36,24 @@ class MemberPolicy
     {
         return $user->isAdministrator();
     }
+
+    public function import(User $user): bool
+    {
+        return $this->viewAny($user);
+    }
+
+    public function uploadDocument(User $user, Member $member): bool
+    {
+        return $this->viewAny($user);
+    }
+
+    public function viewDocument(User $user, Member $member): bool
+    {
+        return $this->viewAny($user);
+    }
+
+    public function deleteDocument(User $user, Member $member): bool
+    {
+        return $user->isAdministrator();
+    }
 }

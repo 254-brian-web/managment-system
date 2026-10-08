@@ -5,7 +5,7 @@
 @section('content')
     <div class="page-heading">
         <div><div class="eyebrow">UNITY SACCO · MEMBERSHIP</div><h1>Members</h1><p class="muted">Search and manage member records.</p></div>
-        <a class="button button-primary" href="{{ route('members.create') }}">Register member</a>
+        <div class="heading-actions"><a class="button button-secondary" href="{{ route('members.import') }}">Import CSV</a><a class="button button-primary" href="{{ route('members.create') }}">Register member</a></div>
     </div>
 
     @if(session('status'))<div class="alert alert-success" role="status">{{ session('status') }}</div>@endif
@@ -13,7 +13,7 @@
     <section class="panel member-list-panel" aria-labelledby="member-list-title">
         <div class="panel-heading"><div><h2 id="member-list-title">Member register</h2><p class="muted">{{ $members->total() }} {{ \Illuminate\Support\Str::plural('record', $members->total()) }}</p></div></div>
         <form method="GET" action="{{ route('members.index') }}" class="member-filters">
-            <div class="field filter-search"><label for="search">Search members</label><input id="search" name="search" type="search" value="{{ $filters['search'] ?? '' }}" placeholder="Name, member number, ID or phone"></div>
+            <div class="field filter-search"><label for="search">Search members</label><input id="search" name="search" type="search" value="{{ $filters['search'] ?? '' }}" placeholder="Name, member number, ID, phone or email"></div>
             <div class="field"><label for="status">Status</label><select id="status" name="status"><option value="">All statuses</option><option value="active" @selected(($filters['status'] ?? '') === 'active')>Active</option><option value="inactive" @selected(($filters['status'] ?? '') === 'inactive')>Inactive</option></select></div>
             <div class="field"><label for="sort">Sort by</label><select id="sort" name="sort"><option value="created_at" @selected(($filters['sort'] ?? 'created_at') === 'created_at')>Recently added</option><option value="member_number" @selected(($filters['sort'] ?? '') === 'member_number')>Member number</option><option value="full_name" @selected(($filters['sort'] ?? '') === 'full_name')>Name</option><option value="joined_at" @selected(($filters['sort'] ?? '') === 'joined_at')>Membership date</option></select></div>
             <div class="field"><label for="direction">Order</label><select id="direction" name="direction"><option value="desc" @selected(($filters['direction'] ?? 'desc') === 'desc')>Descending</option><option value="asc" @selected(($filters['direction'] ?? '') === 'asc')>Ascending</option></select></div>
