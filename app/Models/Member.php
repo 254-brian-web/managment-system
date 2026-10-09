@@ -29,7 +29,12 @@ class Member extends Model
 
     public function qrCode(): HasOne
     {
-        return $this->hasOne(QrCode::class);
+        return $this->hasOne(QrCode::class)->latestOfMany();
+    }
+
+    public function qrCodes(): HasMany
+    {
+        return $this->hasMany(QrCode::class);
     }
 
     public function documents(): HasMany

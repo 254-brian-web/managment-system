@@ -232,3 +232,14 @@ h2 { margin-bottom: 3px; font-size: 16px; line-height: 1.4; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+.intelligence-stats { margin-bottom: 18px; }
+.intelligence-sections { display: grid; gap: 18px; }
+.intelligence-group { margin-top: 16px; }
+.intelligence-group h3 { margin: 0 0 10px; font-size: 13px; }
+.intelligence-clear { margin: 0; padding: 12px; border-radius: 6px; color: #11623b; background: #edf8f1; font-size: 13px; }
+.intelligence-empty { min-height: 210px; }
+.qr-revoke-form { margin-top: 10px; }
+@media (max-width: 520px) {
+    .intelligence-stats { grid-template-columns: 1fr 1fr; }
+}

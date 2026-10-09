@@ -1,0 +1,195 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Member;
+use App\Models\QrCode;
+use App\Services\QrCodeService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class PublicMemberVerificationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['app.key' => 'base64:'.base64_encode(str_repeat('k', 32))]);
+    }
+
+    public function test_scan_shows_the_self_service_form_without_member_details_or_raw_token(): void
+    {
+        [$member, $token] = $this->memberWithQr();
+
+        $response = $this->get(route('verification.show', ['token' => $token]))
+            ->assertOk()
+            ->assertSee('Verify membership')
+            ->assertSee('Member number')
+            ->assertSee('National ID')
+            ->assertSee('Check status')
+            ->assertHeader('Referrer-Policy', 'no-referrer')
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+        $this->assertStringContainsString("form-action 'self'", (string) $response->headers->get('Content-Security-Policy'));
+
+        foreach ([$member->full_name, $member->member_number, $member->national_id, $member->phone, $member->email, $token] as $privateValue) {
+            $response->assertDontSee($privateValue);
+        }
+        $response->assertDontSee('documents')->assertDontSee('member_id')
+            ->assertDontSee('Membership status:');
+    }
+
+    public function test_matching_details_verify_the_member_and_show_only_minimal_result(): void
+    {
+        [$member, $token] = $this->memberWithQr();
+
+        $response = $this->post(route('verification.submit', ['token' => $token]), [
+            'member_number' => '  '.$member->member_number." \t",
+            'national_id' => '  '.$member->national_id.' ',
+        ])->assertOk()->assertSee('Membership verified')
+            ->assertSee('Membership status: Active')
+            ->assertSee('Member name: <strong>'.$member->full_name.'</strong>', false)
+            ->assertSee('Member number: <strong>'.$member->member_number.'</strong>', false);
+
+        foreach ([$member->national_id, $member->phone, $member->email, $token] as $privateValue) {
+            $response->assertDontSee($privateValue);
+        }
+        $response->assertDontSee('Check status')->assertDontSee('member_id')->assertDontSee('token_hash');
+    }
+
+    public function test_invalid_token_shows_generic_invalid_result_without_membership_status(): void
+    {
+        [$member] = $this->memberWithQr();
+        $response = $this->post(route('verification.submit', ['token' => str_repeat('a', 64)]), [
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+        ])
+            ->assertOk()
+            ->assertSee('We could not verify these details. Check them and try again.')
+            ->assertDontSee($member->full_name)
+            ->assertDontSee($member->member_number)
+            ->assertDontSee('Membership status:');
+
+        $response->assertHeader('Referrer-Policy', 'no-referrer');
+    }
+
+    public function test_mismatched_details_return_the_same_generic_failure_without_member_data(): void
+    {
+        [$member, $token] = $this->memberWithQr();
+
+        $this->post(route('verification.submit', ['token' => $token]), [
+            'member_number' => 'US-9999',
+            'national_id' => '87654321',
+        ])->assertOk()
+            ->assertSee('We could not verify these details. Check them and try again.')
+            ->assertDontSee($member->full_name)
+            ->assertDontSee($member->member_number)
+            ->assertDontSee($member->national_id)
+            ->assertDontSee('Membership status:');
+    }
+
+    public function test_revoked_token_is_invalid(): void
+    {
+        [$member, $token] = $this->memberWithQr();
+        $member->qrCode()->update(['revoked_at' => now()]);
+
+        $this->post(route('verification.submit', ['token' => $token]), [
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+        ])
+            ->assertOk()
+            ->assertSee('We could not verify these details. Check them and try again.')
+            ->assertDontSee($member->full_name)
+            ->assertDontSee('Membership status:');
+    }
+
+    public function test_valid_token_reports_current_inactive_membership_status(): void
+    {
+        [$member, $token] = $this->memberWithQr();
+        $member->update(['status' => 'inactive']);
+
+        $this->post(route('verification.submit', ['token' => $token]), [
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+        ])
+            ->assertOk()->assertSee('Membership verified')
+            ->assertSee('Membership status: Inactive')
+            ->assertDontSee($member->national_id);
+    }
+
+    public function test_required_field_validation_does_not_echo_submitted_personal_data(): void
+    {
+        [$member, $token] = $this->memberWithQr();
+
+        $this->post(route('verification.submit', ['token' => $token]), [
+            'member_number' => '',
+            'national_id' => '',
+        ])->assertStatus(422)
+            ->assertSee('Enter your member number.')
+            ->assertSee('Enter your national ID.')
+            ->assertDontSee($member->full_name)
+            ->assertDontSee($member->national_id)
+            ->assertDontSee('Membership status:');
+    }
+
+    public function test_public_verification_route_is_rate_limited(): void
+    {
+        $uri = route('verification.show', ['token' => str_repeat('b', 64)], false);
+
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            $this->get($uri)->assertOk();
+        }
+
+        $this->get($uri)->assertTooManyRequests();
+    }
+
+    public function test_verification_form_submission_is_rate_limited(): void
+    {
+        [$member, $token] = $this->memberWithQr();
+        $uri = route('verification.submit', ['token' => $token], false);
+        $details = ['member_number' => 'US-9999', 'national_id' => '87654321'];
+
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $this->post($uri, $details)->assertOk();
+        }
+
+        $this->post($uri, $details)->assertTooManyRequests();
+    }
+
+    public function test_malformed_tokens_do_not_reach_the_verification_page(): void
+    {
+        $this->get('/verify/not-a-token')->assertNotFound();
+    }
+
+    public function test_qr_payload_is_the_absolute_configured_verification_url(): void
+    {
+        config(['app.url' => 'https://members.unity.example/']);
+        [$member, $token] = $this->memberWithQr();
+
+        $expected = 'https://members.unity.example/verify/'.$token;
+
+        $this->assertSame($expected, app(QrCodeService::class)->verificationUrlFor($member));
+        $svg = app(QrCodeService::class)->svgFor($member);
+        $this->assertStringContainsString('<svg', $svg);
+        $this->assertStringNotContainsString('UNITY_SACCO_MEMBER_V1:', $svg);
+    }
+
+    private function memberWithQr(): array
+    {
+        $member = Member::create([
+            'member_number' => 'US-VERIFY-01',
+            'full_name' => 'Private Member Name',
+            'national_id' => '12345678',
+            'phone' => '0712345678',
+            'email' => 'private.member@example.test',
+            'joined_at' => now()->subMonth()->toDateString(),
+            'status' => 'active',
+        ]);
+
+        app(QrCodeService::class)->ensureFor($member);
+        $token = hash_hmac('sha256', 'unity-sacco-member:'.$member->id, str_repeat('k', 32));
+
+        return [$member, $token];
+    }
+}

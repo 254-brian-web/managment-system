@@ -12,7 +12,22 @@ class MemberPolicy
         return $user->isApproved() && in_array($user->role, ['admin', 'staff'], true);
     }
 
+    public function viewIntelligence(User $user): bool
+    {
+        return $this->viewAny($user);
+    }
+
     public function view(User $user, Member $member): bool
+    {
+        return $this->viewAny($user);
+    }
+
+    public function revokeQrCode(User $user, Member $member): bool
+    {
+        return $this->viewAny($user);
+    }
+
+    public function generateQrCode(User $user, Member $member): bool
     {
         return $this->viewAny($user);
     }
