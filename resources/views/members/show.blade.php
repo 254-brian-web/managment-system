@@ -59,6 +59,9 @@
                 @endcan
             @endif
             <div class="member-card-preview"><strong>Unity SACCO</strong><span>{{ $member->full_name }}</span><small>{{ $member->member_number }} · {{ ucfirst($member->status) }}</small></div>
+            @if($member->qrCode && ! $member->qrCode->revoked_at)
+                <a class="button button-secondary button-small membership-card-link" href="{{ route('members.card.show', $member) }}">View, print or download membership card</a>
+            @endif
         </section>
         <section class="panel" aria-labelledby="member-documents-title">
             <div class="panel-heading"><div><h2 id="member-documents-title">Member documents</h2><p class="muted">Private files available to authorized staff.</p></div></div>

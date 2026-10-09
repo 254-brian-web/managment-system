@@ -6,6 +6,7 @@ use App\Http\Controllers\Auth\RegisteredStaffController;
 use App\Http\Controllers\Admin\StaffApprovalController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MemberController;
+use App\Http\Controllers\MemberCardController;
 use App\Http\Controllers\MemberDocumentController;
 use App\Http\Controllers\MemberImportController;
 use App\Http\Controllers\MemberIntelligenceController;
@@ -57,6 +58,8 @@ Route::middleware(['auth', 'role:admin,staff'])->group(function (): void {
     Route::post('/members/{member}/qr-code/replace', [MemberQrCodeController::class, 'replace'])->name('members.qr.replace');
     Route::post('/members/{member}/qr-code/revoke', [MemberQrCodeController::class, 'revoke'])->name('members.qr.revoke');
     Route::get('/members/{member}/qr-code', [MemberQrCodeController::class, 'show'])->name('members.qr.show');
+    Route::get('/members/{member}/membership-card', [MemberCardController::class, 'show'])->name('members.card.show');
+    Route::get('/members/{member}/membership-card/download', [MemberCardController::class, 'download'])->name('members.card.download');
     Route::post('/members/{member}/documents', [MemberDocumentController::class, 'store'])->name('members.documents.store');
     Route::get('/members/{member}/documents/{document}', [MemberDocumentController::class, 'download'])->name('members.documents.download');
     Route::delete('/members/{member}/documents/{document}', [MemberDocumentController::class, 'destroy'])->name('members.documents.destroy');

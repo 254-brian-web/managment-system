@@ -229,3 +229,37 @@ h2 { margin-bottom: 3px; font-size: 16px; line-height: 1.4; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+.membership-card-link { margin-top: 13px; }
+.membership-card-page { display: grid; justify-items: center; padding: 20px 0; }
+.membership-card-print { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 27%); align-items: center; gap: 24px; width: min(100%, 856px); aspect-ratio: 856 / 540; overflow: hidden; padding: clamp(24px, 6%, 54px); border-radius: 28px; color: #fff; background: linear-gradient(130deg, #176b45, #104b33); box-shadow: 0 16px 36px #163b2426; }
+.membership-card-print::after { position: absolute; top: -90px; right: -70px; width: 300px; height: 300px; border-radius: 50%; background: #ffffff0e; content: ""; }
+.membership-card-brand { position: absolute; top: 9%; left: 7%; z-index: 1; display: flex; align-items: center; gap: 12px; font-size: clamp(12px, 2vw, 18px); font-weight: 750; letter-spacing: .16em; }
+.membership-card-mark { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 9px; color: var(--green-dark); background: #fff; font-size: 18px; letter-spacing: 0; }
+.membership-card-copy { z-index: 1; min-width: 0; padding-top: 30px; overflow-wrap: anywhere; }
+.membership-card-copy h2 { max-width: 100%; margin: 0 0 28px; color: #fff; font-size: clamp(19px, 4vw, 38px); line-height: 1.15; overflow-wrap: anywhere; }
+.membership-card-copy p { display: grid; gap: 3px; margin: 15px 0 0; }
+.membership-card-copy p > span { color: #cde2d5; font-size: 10px; font-weight: 700; letter-spacing: .16em; }
+.membership-card-copy p > strong { color: #fff; font-size: clamp(14px, 2.2vw, 22px); overflow-wrap: anywhere; }
+.membership-card-status { text-transform: capitalize; }
+.membership-card-qr { z-index: 1; display: grid; width: 100%; max-width: 220px; aspect-ratio: 1; place-items: center; padding: 5px; border-radius: 8px; background: #fff; }
+.membership-card-qr img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.card-unavailable { width: min(100%, 640px); }
+.card-unavailable p { margin-bottom: 0; }
+@media print {
+    @page { size: 85.6mm 54mm; margin: 0; }
+    html, body, .app-shell, .main-shell, .page-content { width: 85.6mm !important; min-width: 85.6mm !important; height: 54mm !important; min-height: 54mm !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: #fff !important; }
+    body * { visibility: hidden !important; }
+    .membership-card-print, .membership-card-print * { visibility: visible !important; }
+    .membership-card-page { position: fixed !important; inset: 0 !important; display: block !important; width: 85.6mm !important; height: 54mm !important; margin: 0 !important; padding: 0 !important; }
+    .membership-card-print { position: fixed !important; inset: 0 !important; display: grid !important; grid-template-columns: minmax(0, 1fr) 21mm !important; gap: 3mm !important; width: 85.6mm !important; height: 54mm !important; min-height: 54mm !important; aspect-ratio: auto !important; padding: 5mm !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .membership-card-brand { top: 4mm !important; left: 5mm !important; gap: 2mm !important; font-size: 8pt !important; }
+    .membership-card-mark { width: 7mm !important; height: 7mm !important; font-size: 11pt !important; }
+    .membership-card-copy { padding-top: 8mm !important; }
+    .membership-card-copy h2 { margin-bottom: 3mm !important; font-size: 14pt !important; }
+    .membership-card-copy p { gap: 0 !important; margin-top: 2mm !important; }
+    .membership-card-copy p > span { font-size: 5.5pt !important; }
+    .membership-card-copy p > strong { font-size: 9pt !important; }
+    .membership-card-qr { width: 21mm !important; max-width: 21mm !important; padding: .5mm !important; }
+    .membership-card-print::after { display: none !important; }
+}

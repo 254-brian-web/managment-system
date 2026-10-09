@@ -59,4 +59,19 @@ For HTTPS deployment, set `SESSION_SECURE_COOKIE=true` and keep debug mode off. 
 
 ## Phase 1 scope boundary
 
-The implemented screens are shared staff/admin sign-in, staff access request, account-pending status, and role-specific dashboard shells. Navigation items for later modules are visibly marked as forthcoming. Member management, duplicate detection/review, QR issuance/verification, CSV import, document workflows, full reporting, automated backups, and staff approval management remain for their planned phases.
+The Phase 1 foundation introduced shared staff/admin sign-in, staff access requests, account-pending status, and role-specific dashboard shells. Later phases add the member, staff, import, document, intelligence, and QR workflows described in their respective sections. Full reporting and automated backups remain outside the current implementation.
+
+## Phase 6 — QR verification and membership cards
+
+Approved administrators and staff can issue a member QR code, refresh its image without rotating its credential, revoke it, and issue a replacement after revocation. QR records store token hashes; replacement history remains in `qr_codes`. The public `/verify/{token}` page rate-limits page views and submissions, requires both the member number and national ID, returns a generic failure for invalid, revoked, or mismatched credentials, and displays the member's current active or inactive status only after successful verification.
+
+The member profile links to a protected membership-card preview. Authorized users can print a CR80-size card through the browser's print dialog or download an SVG card. Both use the existing QR service and member-view policy. Card output contains only the member name, membership number, current status, and QR code; displaying or downloading a card does not issue, rotate, replace, or revoke a QR credential. The SVG embeds the existing QR image and escapes member text.
+
+Relevant automated tests can be run with:
+
+```powershell
+& 'C:\xampp\php\php.exe' artisan test tests\Feature\MemberQrRefreshTest.php tests\Feature\MemberQrReplacementTest.php tests\Feature\MemberQrRevocationTest.php tests\Feature\PublicMemberVerificationTest.php tests\Feature\MemberCardTest.php
+& 'C:\xampp\php\php.exe' artisan test
+```
+
+The PHPUnit configuration uses an in-memory SQLite database. SQLite test results do not verify MySQL-specific schema behavior; `MemberQrTimestampTest::test_mysql_generated_at_column_has_no_automatic_update_clause` requires a separate MySQL test environment and remains skipped under SQLite. HTTPS phone scanning with a temporary tunnel is a separate manual check.

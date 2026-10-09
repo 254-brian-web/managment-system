@@ -18,6 +18,8 @@ document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') closeNavigation();
 });
 
+document.querySelector('[data-print-card]')?.addEventListener('click', () => window.print());
+
 const passwordField = document.querySelector('[data-password-strength]');
 const strengthLabel = document.querySelector('[data-strength-label]');
 const strengthMeter = document.querySelector('[data-strength-meter]');
