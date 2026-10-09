@@ -46,18 +46,124 @@ class MemberIntelligenceTest extends TestCase
             $table->dropUnique('members_member_number_unique');
             $table->dropUnique('members_national_id_unique');
         });
-        $this->createMember(['member_number' => ' ', 'national_id' => null]);
-        $this->createMember(['member_number' => '  ', 'national_id' => '']);
+        $this->createMember(['member_number' => "\f", 'national_id' => "\v"]);
+        $this->createMember([
+            'member_number' => "\f", 'national_id' => "\v", 'full_name' => 'Peter Ouma',
+            'phone' => '0712345679',
+        ]);
 
         $this->actingAs(User::factory()->create())->get(route('members.intelligence'))
             ->assertOk()->assertSee('No duplicate member numbers found.')
             ->assertSee('No duplicate national IDs found.');
     }
 
+    public function test_identifier_trimming_only_normalizes_boundaries_and_keeps_internal_whitespace_distinct(): void
+    {
+        Schema::table('members', function (Blueprint $table): void {
+            $table->dropUnique('members_member_number_unique');
+            $table->dropUnique('members_national_id_unique');
+        });
+
+        $tabSeparated = $this->createMember([
+            'member_number' => "AB\t12", 'national_id' => "123\t4567",
+        ]);
+        $spaceSeparated = $this->createMember([
+            'member_number' => "\v AB 12 \f", 'national_id' => "\f 123 4567 \v",
+            'full_name' => 'Peter Ouma', 'phone' => '0712345679',
+        ]);
+        $compact = $this->createMember([
+            'member_number' => 'AB12', 'national_id' => '1234567',
+            'full_name' => 'Grace Naliaka', 'phone' => '0712345680',
+        ]);
+        $sameSpacedValue = $this->createMember([
+            'member_number' => 'AB 12', 'national_id' => '123 4567',
+            'full_name' => 'Daniel Ouma', 'phone' => '0712345681',
+        ]);
+
+        $response = $this->actingAs(User::factory()->create())
+            ->get(route('members.intelligence'))
+            ->assertOk();
+
+        $response->assertViewHas('member_number_duplicates', function ($groups) use ($spaceSeparated, $sameSpacedValue): bool {
+            $this->assertCount(1, $groups);
+            $this->assertSame([$spaceSeparated->id, $sameSpacedValue->id], $groups->first()->pluck('id')->all());
+
+            return true;
+        });
+        $response->assertViewHas('national_id_duplicates', function ($groups) use ($spaceSeparated, $sameSpacedValue): bool {
+            $this->assertCount(1, $groups);
+            $this->assertSame([$spaceSeparated->id, $sameSpacedValue->id], $groups->first()->pluck('id')->all());
+
+            return true;
+        });
+
+        $this->assertSame("AB\t12", $tabSeparated->fresh()->member_number);
+        $this->assertSame("123\t4567", $tabSeparated->fresh()->national_id);
+        $this->assertSame('AB12', $compact->fresh()->member_number);
+        $this->assertSame('1234567', $compact->fresh()->national_id);
+    }
+
+    public function test_email_phone_and_name_matches_are_normalized_and_read_only(): void
+    {
+        $first = $this->createMember([
+            'member_number' => 'US-9101', 'national_id' => '19101010',
+            'email' => 'Shared.Contact@example.test', 'phone' => '0712345678',
+        ]);
+        $second = $this->createMember([
+            'member_number' => 'US-9102', 'national_id' => '19101011',
+            'full_name' => "  AMINA\t  OTIENO ", 'email' => ' shared.contact@EXAMPLE.test ',
+            'phone' => '+254712345678',
+        ]);
+
+        $response = $this->actingAs(User::factory()->create())
+            ->get(route('members.intelligence'))
+            ->assertOk()
+            ->assertSee('Shared email addresses')
+            ->assertSee('Shared phone numbers')
+            ->assertSee('Possible name matches')
+            ->assertSee(route('members.show', $first))
+            ->assertSee(route('members.show', $second))
+            ->assertDontSee('Shared.Contact@example.test')
+            ->assertDontSee('0712345678')
+            ->assertDontSee('+254712345678');
+
+        $response->assertViewHas('email_duplicates', fn ($groups): bool => $groups->count() === 1 && $groups->first()->count() === 2);
+        $response->assertViewHas('phone_duplicates', fn ($groups): bool => $groups->count() === 1 && $groups->first()->count() === 2);
+        $response->assertViewHas('possible_name_matches', fn ($groups): bool => $groups->count() === 1 && $groups->first()->count() === 2);
+
+        $this->assertSame('Shared.Contact@example.test', $first->fresh()->email);
+        $this->assertSame(' shared.contact@EXAMPLE.test ', $second->fresh()->email);
+        $this->assertSame('0712345678', $first->fresh()->phone);
+        $this->assertSame('+254712345678', $second->fresh()->phone);
+        $this->assertSame("  AMINA\t  OTIENO ", $second->fresh()->full_name);
+    }
+
+    public function test_blank_contacts_and_names_are_ignored_in_normalized_matching(): void
+    {
+        $this->createMember([
+            'member_number' => 'US-9201', 'national_id' => '19201010',
+            'full_name' => "\f\v", 'email' => "\f", 'phone' => "\v",
+        ]);
+        $this->createMember([
+            'member_number' => 'US-9202', 'national_id' => '19201011',
+            'full_name' => "\f", 'email' => "\f", 'phone' => "\v",
+        ]);
+
+        $response = $this->actingAs(User::factory()->create())->get(route('members.intelligence'))
+            ->assertOk()
+            ->assertSee('No shared email addresses found.')
+            ->assertSee('No shared phone numbers found.')
+            ->assertSee('No possible name matches found.');
+
+        $response->assertViewHas('email_duplicates', fn ($groups): bool => $groups->isEmpty());
+        $response->assertViewHas('phone_duplicates', fn ($groups): bool => $groups->isEmpty());
+        $response->assertViewHas('possible_name_matches', fn ($groups): bool => $groups->isEmpty());
+    }
+
     public function test_incomplete_records_list_only_genuinely_required_fields(): void
     {
         $incomplete = $this->createMember([
-            'member_number' => '', 'full_name' => null, 'national_id' => null,
+            'member_number' => "\t\n\f\v ", 'full_name' => null, 'national_id' => null,
             'phone' => null, 'joined_at' => null,
         ]);
         $complete = $this->createMember([
