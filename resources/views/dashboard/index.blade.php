@@ -9,23 +9,31 @@
     </div>
 
     <div class="stat-grid" aria-label="Membership summary">
-        <article class="stat-card"><span class="stat-icon icon-green">♙</span><div><p>Total Members</p><strong>—</strong><small>Member records module is upcoming</small></div></article>
-        <article class="stat-card"><span class="stat-icon icon-green">✓</span><div><p>Active Members</p><strong>—</strong><small>Member records module is upcoming</small></div></article>
-        <article class="stat-card"><span class="stat-icon icon-amber">◎</span><div><p>Flagged Duplicates</p><strong>—</strong><small>Review tools are planned</small></div></article>
-        <article class="stat-card"><span class="stat-icon icon-amber">◷</span><div><p>Incomplete Records</p><strong>—</strong><small>Data-quality tools are planned</small></div></article>
+        <a class="stat-card stat-card-link" href="{{ route('members.index') }}"><span class="stat-icon icon-green">M</span><div><p>Total Members</p><strong>{{ number_format($totalMembers) }}</strong><small>Registered member records</small></div></a>
+        <a class="stat-card stat-card-link" href="{{ route('members.index', ['status' => 'active']) }}"><span class="stat-icon icon-green">✓</span><div><p>Active Members</p><strong>{{ number_format($activeMembers) }}</strong><small>Current active status</small></div></a>
+        <a class="stat-card stat-card-link" href="{{ route('members.intelligence') }}"><span class="stat-icon icon-amber">#</span><div><p>Flagged Duplicates</p><strong>{{ number_format($duplicateMembers) }}</strong><small>Distinct members in duplicate groups</small></div></a>
+        <a class="stat-card stat-card-link" href="{{ route('members.intelligence') }}"><span class="stat-icon icon-amber">!</span><div><p>Incomplete Records</p><strong>{{ number_format($incompleteMembers) }}</strong><small>Missing required information</small></div></a>
     </div>
 
     <div class="dashboard-grid">
         <section class="panel chart-panel">
-            <div class="panel-heading"><div><h2>Registrations per Month</h2><p class="muted">Monthly membership trend</p></div><span class="subtle-badge">Coming in a later phase</span></div>
-            <div class="chart-placeholder" role="img" aria-label="Monthly registration chart will be available after member registration is implemented"><div class="chart-lines"><i></i><i></i><i></i><i></i></div><p>Registration data will appear here</p></div>
+            <div class="panel-heading"><div><h2>Registrations per Month</h2><p class="muted">New member records created in the last 12 months</p></div></div>
+            <ol class="registration-chart" aria-label="Member registrations per month">
+                @foreach($registrationsByMonth as $month)
+                    <li class="registration-month" title="{{ $month['title'] }}: {{ $month['count'] }} registrations">
+                        <strong>{{ $month['count'] }}</strong>
+                        <span class="registration-bar-track" aria-hidden="true"><span style="height: {{ $month['count'] > 0 ? max(8, round($month['count'] / $chartMax * 100)) : 0 }}%"></span></span>
+                        <span class="registration-month-label">{{ $month['label'] }}</span>
+                    </li>
+                @endforeach
+            </ol>
         </section>
         <section class="panel quick-panel">
             <div class="panel-heading"><div><h2>Quick Actions</h2><p class="muted">Common staff tasks</p></div></div>
             <div class="quick-actions">
                 <a class="quick-action" href="{{ route('members.create') }}"><span>+</span><div><strong>Register Member</strong><small>Add a member to the SACCO register</small></div></a>
-                @if($isAdmin)<div class="quick-action is-upcoming"><span>◎</span><div><strong>Review Duplicates</strong><small>Available in the duplicate review phase</small></div></div>@endif
-                <div class="quick-action is-upcoming"><span>⇧</span><div><strong>Import CSV</strong><small>Available in the import phase</small></div></div>
+                <a class="quick-action" href="{{ route('members.intelligence') }}"><span>#</span><div><strong>Review Member Intelligence</strong><small>Check duplicate identifiers and incomplete records</small></div></a>
+                <a class="quick-action" href="{{ route('members.import') }}"><span>⇧</span><div><strong>Import CSV</strong><small>Upload and review member records</small></div></a>
             </div>
         </section>
     </div>

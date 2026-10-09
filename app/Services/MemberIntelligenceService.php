@@ -4,10 +4,25 @@ namespace App\Services;
 
 use App\Models\Member;
 use Illuminate\Support\Collection;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 class MemberIntelligenceService
 {
+    /** @return array{duplicate_member_count: int, incomplete_member_count: int, total_members: int} */
+    public function summary(): array
+    {
+        $duplicateMemberIds = $this->duplicateMemberIds('member_number')
+            ->merge($this->duplicateMemberIds('national_id'))
+            ->unique();
+
+        return [
+            'duplicate_member_count' => $duplicateMemberIds->count(),
+            'incomplete_member_count' => $this->incompleteMemberQuery()->count(),
+            'total_members' => Member::query()->count(),
+        ];
+    }
+
     /** @return array{member_number_duplicates: Collection, national_id_duplicates: Collection, incomplete_members: Collection, duplicate_member_count: int, duplicate_member_number_count: int, duplicate_national_id_count: int, incomplete_member_count: int, total_members: int} */
     public function report(): array
     {
@@ -59,21 +74,36 @@ class MemberIntelligenceService
         })->filter(fn (Collection $members): bool => $members->count() > 1)->values();
     }
 
+    /** @return Collection<int, int> */
+    private function duplicateMemberIds(string $field): Collection
+    {
+        if (! in_array($field, ['member_number', 'national_id'], true)) {
+            throw new \InvalidArgumentException('Unsupported duplicate field.');
+        }
+
+        $duplicateGroups = DB::table('members')
+            ->selectRaw("TRIM({$field}) AS normalized_value")
+            ->whereNotNull($field)
+            ->whereRaw("TRIM({$field}) <> ''")
+            ->groupByRaw("TRIM({$field})")
+            ->havingRaw('COUNT(*) > 1');
+
+        return DB::table('members as members')
+            ->joinSub($duplicateGroups, 'duplicate_groups', function ($join) use ($field): void {
+                $join->on(DB::raw("TRIM(members.{$field})"), '=', 'duplicate_groups.normalized_value');
+            })
+            ->distinct()
+            ->pluck('members.id');
+    }
+
     /**
      * Required by registration validation: member number, full name,
      * national ID, phone, and membership date. Optional fields are excluded.
      */
     private function incompleteMembers(): Collection
     {
-        return Member::query()
+        return $this->incompleteMemberQuery()
             ->select(['id', 'member_number', 'full_name', 'national_id', 'phone', 'joined_at', 'status'])
-            ->where(function ($query): void {
-                foreach (['member_number', 'full_name', 'national_id', 'phone'] as $field) {
-                    $query->orWhereNull($field)->orWhereRaw("TRIM({$field}) = ''");
-                }
-
-                $query->orWhereNull('joined_at');
-            })
             ->orderBy('id')
             ->get()
             ->map(function (Member $member): Member {
@@ -85,5 +115,16 @@ class MemberIntelligenceService
 
                 return $member;
             });
+    }
+
+    private function incompleteMemberQuery(): Builder
+    {
+        return Member::query()->where(function ($query): void {
+            foreach (['member_number', 'full_name', 'national_id', 'phone'] as $field) {
+                $query->orWhereNull($field)->orWhereRaw("TRIM({$field}) = ''");
+            }
+
+            $query->orWhereNull('joined_at');
+        });
     }
 }

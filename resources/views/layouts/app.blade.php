@@ -26,7 +26,7 @@
             @endif
             @if(auth()->user()->isAdministrator())
                 <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">D</span>Duplicate Review</span>
-                <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">S</span>Staff Management</span>
+                <a class="nav-link {{ request()->routeIs('admin.staff.*') ? 'is-active' : '' }}" href="{{ route('admin.staff.index') }}"><span class="nav-icon">S</span>Staff Management</a>
             @endif
             <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">R</span>Reports</span>
         </nav>

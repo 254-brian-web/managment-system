@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\Member;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class AuthenticationFlowTest extends TestCase
@@ -13,7 +15,7 @@ class AuthenticationFlowTest extends TestCase
 
     public function test_login_page_and_staff_registration_page_are_public(): void
     {
-        $this->get('/login')->assertOk()->assertSee('Welcome back');
+        $this->get('/login')->assertOk()->assertSee('Welcome back')->assertSee('Register as staff');
         $this->get('/staff/register')->assertOk()->assertSee('Request staff access');
     }
 
@@ -30,8 +32,85 @@ class AuthenticationFlowTest extends TestCase
         $user = User::where('email', 'achieng@example.com')->firstOrFail();
         $this->assertSame('staff', $user->role);
         $this->assertSame('pending', $user->status);
+        $this->assertTrue(Hash::check('A secure password 2026', $user->password));
         $this->assertNotSame('A secure password 2026', $user->password);
         $this->assertDatabaseHas('audit_logs', ['action' => 'staff.registration_requested']);
+    }
+
+    public function test_signup_rejects_duplicate_email_without_disclosing_the_existing_account(): void
+    {
+        User::factory()->create(['email' => 'used@example.com']);
+
+        $this->from('/staff/register')->post('/staff/register', [
+            'name' => 'Another Staff', 'email' => 'USED@example.com', 'phone' => '0712345678',
+            'password' => 'A secure password 2026', 'password_confirmation' => 'A secure password 2026',
+        ])->assertRedirect('/staff/register')->assertSessionHasErrors('email');
+
+        $this->assertDatabaseCount('users', 1);
+    }
+
+    public function test_registration_ignores_attempts_to_set_privileged_fields(): void
+    {
+        $this->post('/staff/register', [
+            'name' => 'Escalation Attempt', 'email' => 'attempt@example.com', 'phone' => '0712345678',
+            'password' => 'A secure password 2026', 'password_confirmation' => 'A secure password 2026',
+            'role' => 'admin', 'status' => 'active', 'approved_by' => 1, 'approved_at' => now()->toISOString(),
+        ])->assertRedirect('/login');
+
+        $user = User::where('email', 'attempt@example.com')->firstOrFail();
+        $this->assertSame('staff', $user->role);
+        $this->assertSame('pending', $user->status);
+        $this->assertNull($user->approved_by);
+        $this->assertNull($user->approved_at);
+    }
+
+    public function test_pending_staff_with_correct_password_cannot_sign_in_until_approved(): void
+    {
+        $pending = User::factory()->create(['status' => 'pending', 'password' => 'Staff password 2026']);
+
+        $this->post('/login', ['login' => $pending->email, 'password' => 'Staff password 2026'])
+            ->assertSessionHasErrors('login');
+
+        $this->assertGuest();
+        $this->assertDatabaseHas('audit_logs', ['action' => 'login.blocked', 'user_id' => $pending->id]);
+    }
+
+    public function test_pending_staff_are_denied_member_and_import_pages(): void
+    {
+        $pending = User::factory()->create(['status' => 'pending']);
+        $member = Member::create(['member_number' => 'US-PENDING-1']);
+
+        $this->actingAs($pending)->get('/members')->assertForbidden();
+        $this->actingAs($pending)->get('/members/import')->assertForbidden();
+        $this->actingAs($pending)->get('/staff/dashboard')->assertForbidden();
+        $this->actingAs($pending)->get(route('members.qr.show', $member))->assertForbidden();
+        $this->actingAs($pending)->post(route('members.qr.generate', $member))->assertForbidden();
+        $this->actingAs($pending)->get(route('admin.staff.index'))->assertForbidden();
+        $this->actingAs($pending)->post(route('admin.staff.approve', User::factory()->create(['status' => 'pending'])))->assertForbidden();
+    }
+
+    public function test_administrator_can_approve_pending_staff_and_action_is_audited(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $pending = User::factory()->create(['status' => 'pending']);
+
+        $this->actingAs($admin)->get(route('admin.staff.index'))->assertOk()->assertSee($pending->email);
+        $this->actingAs($admin)->post(route('admin.staff.approve', $pending))->assertRedirect(route('admin.staff.index'));
+
+        $this->assertSame('active', $pending->fresh()->status);
+        $this->assertSame($admin->id, $pending->fresh()->approved_by);
+        $this->assertNotNull($pending->fresh()->approved_at);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'staff.account_approved', 'user_id' => $admin->id, 'record_id' => $pending->id]);
+    }
+
+    public function test_non_administrators_cannot_view_or_approve_staff_accounts(): void
+    {
+        $staff = User::factory()->create();
+        $pending = User::factory()->create(['status' => 'pending']);
+
+        $this->actingAs($staff)->get(route('admin.staff.index'))->assertForbidden();
+        $this->actingAs($staff)->post(route('admin.staff.approve', $pending))->assertForbidden();
+        $this->assertSame('pending', $pending->fresh()->status);
     }
 
     public function test_staff_signup_rejects_invalid_phone_and_short_password(): void

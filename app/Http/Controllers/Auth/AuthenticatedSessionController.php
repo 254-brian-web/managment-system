@@ -56,7 +56,12 @@ class AuthenticatedSessionController extends Controller
             throw ValidationException::withMessages(['login' => 'These sign-in details could not be verified.']);
         }
 
-        if ($user->status === 'suspended' || ($user->locked_until && $user->locked_until->isFuture())) {
+        if ($user->status === 'pending') {
+            $audit->record($request, 'login.blocked', $user, ['reason' => 'approval_pending'], $user);
+            throw ValidationException::withMessages(['login' => 'Your account is awaiting administrator approval. You can sign in after it is approved.']);
+        }
+
+        if ($user->status !== 'active' || ($user->locked_until && $user->locked_until->isFuture())) {
             $audit->record($request, 'login.blocked', $user, ['reason' => 'account_unavailable'], $user);
             throw ValidationException::withMessages(['login' => 'This account cannot sign in. Contact an administrator.']);
         }

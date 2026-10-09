@@ -33,7 +33,7 @@
                 <label class="check-row"><input type="checkbox" name="remember" value="1"><span>Remember me on this device</span></label>
                 <button class="button button-primary button-full" type="submit">Sign in</button>
             </form>
-            <p class="auth-footnote">Need a staff account? <a href="{{ route('staff.register') }}">Request access</a></p>
+            <p class="auth-footnote">Need a staff account? <a href="{{ route('staff.register') }}">Register as staff</a></p>
         </section>
         <p class="auth-privacy">Member information is available only to approved SACCO staff.</p>
     </main>

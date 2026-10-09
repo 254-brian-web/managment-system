@@ -24,10 +24,13 @@ class RegisteredStaffController extends Controller
 
         $user = User::create([
             'name' => $data['name'],
-            'email' => mb_strtolower($data['email']),
+            'email' => $data['email'],
             'phone' => $data['phone'],
             'password' => $data['password'],
         ]);
+
+        // Public input never controls privilege or approval fields.
+        $user->forceFill(['role' => 'staff', 'status' => 'pending', 'approved_by' => null, 'approved_at' => null])->save();
 
         $audit->record($request, 'staff.registration_requested', $user);
 

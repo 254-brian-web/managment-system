@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\RegisteredStaffController;
+use App\Http\Controllers\Admin\StaffApprovalController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\MemberDocumentController;
@@ -32,8 +33,20 @@ Route::middleware('guest')->group(function (): void {
 
 Route::middleware('auth')->group(function (): void {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
-    Route::view('/admin/dashboard', 'dashboard.index', ['isAdmin' => true])->middleware('role:admin')->name('admin.dashboard');
-    Route::view('/staff/dashboard', 'dashboard.index', ['isAdmin' => false])->middleware('role:staff')->name('staff.dashboard');
+    Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
+});
+
+Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function (): void {
+    Route::get('/staff', [StaffApprovalController::class, 'index'])->name('staff.index');
+    Route::post('/staff/{userId}/approve', [StaffApprovalController::class, 'approve'])->name('staff.approve');
+    Route::get('/staff/{userId}', [StaffApprovalController::class, 'show'])->name('staff.show');
+    Route::patch('/staff/{userId}/deactivate', [StaffApprovalController::class, 'deactivate'])->name('staff.deactivate');
+    Route::patch('/staff/{userId}/reactivate', [StaffApprovalController::class, 'reactivate'])->name('staff.reactivate');
+});
+
+Route::middleware(['auth', 'role:admin,staff'])->group(function (): void {
+    Route::get('/admin/dashboard', [DashboardController::class, 'admin'])->middleware('role:admin')->name('admin.dashboard');
+    Route::get('/staff/dashboard', [DashboardController::class, 'staff'])->middleware('role:staff')->name('staff.dashboard');
     Route::get('/members/import', [MemberImportController::class, 'index'])->name('members.import');
     Route::post('/members/import', [MemberImportController::class, 'store'])->name('members.import.store');
     Route::get('/members/import/{batch}', [MemberImportController::class, 'show'])->name('members.import.show');
@@ -48,5 +61,4 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/members/{member}/documents/{document}', [MemberDocumentController::class, 'download'])->name('members.documents.download');
     Route::delete('/members/{member}/documents/{document}', [MemberDocumentController::class, 'destroy'])->name('members.documents.destroy');
     Route::patch('/members/{member}/status', [MemberController::class, 'updateStatus'])->name('members.status');
-    Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
 });
