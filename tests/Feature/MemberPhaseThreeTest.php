@@ -193,6 +193,23 @@ class MemberPhaseThreeTest extends TestCase
         $this->assertDatabaseCount('import_batches', 0);
     }
 
+    public function test_csv_upload_accepts_utf8_bom_before_first_header(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $csv = "\xEF\xBB\xBFmember_number,full_name,national_id,phone,joined_at\n".
+            "US-BOM-0001,Test Member,99999999,0700000000,2026-01-01\n";
+
+        $this->actingAs($staff)->post(route('members.import.store'), [
+            'csv' => UploadedFile::fake()->createWithContent('bom-roster.csv', $csv),
+        ])->assertRedirect();
+
+        $batch = ImportBatch::latest('id')->firstOrFail();
+        $this->assertSame(1, $batch->total_rows);
+        $this->assertSame(1, $batch->valid_rows);
+        $this->assertSame(0, $batch->invalid_rows);
+    }
+
     public function test_csv_import_detects_duplicate_national_ids_within_the_file(): void
     {
         Storage::fake('local');
@@ -254,7 +271,7 @@ class MemberPhaseThreeTest extends TestCase
         Storage::disk('local')->assertExists($stagedPath);
     }
 
-    public function test_import_page_expires_abandoned_staged_csv_after_thirty_days(): void
+    public function test_upload_expires_abandoned_staged_csv_after_thirty_days(): void
     {
         Storage::fake('local');
         $staff = User::factory()->create();
@@ -266,7 +283,11 @@ class MemberPhaseThreeTest extends TestCase
         ]);
         $batch->forceFill(['created_at' => now()->subDays(31)])->saveQuietly();
 
-        $this->actingAs($staff)->get(route('members.import'))->assertOk();
+        $csv = "member_number,full_name,national_id,phone,joined_at\n".
+            "US-NEW-0001,New Test Member,88888888,0700000001,2026-01-02\n";
+        $this->actingAs($staff)->post(route('members.import.store'), [
+            'csv' => UploadedFile::fake()->createWithContent('new-roster.csv', $csv),
+        ])->assertRedirect();
         $this->assertSame('expired', $batch->fresh()->status);
         $this->assertArrayNotHasKey('csv_path', $batch->fresh()->summary);
         Storage::disk('local')->assertMissing($path);

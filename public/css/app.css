@@ -77,7 +77,8 @@ h2 { margin-bottom: 3px; font-size: 16px; line-height: 1.4; }
 .registration-month { display: flex; min-width: 0; height: 190px; flex-direction: column; align-items: center; justify-content: flex-end; gap: 5px; color: var(--muted); font-size: 10px; }
 .registration-month strong { color: var(--text); font-size: 10px; font-weight: 600; }
 .registration-bar-track { display: flex; width: min(100%, 30px); height: 135px; align-items: flex-end; overflow: hidden; border-radius: 4px 4px 0 0; background: #edf3ef; }
-.registration-bar-track > span { display: block; width: 100%; min-height: 0; border-radius: 4px 4px 0 0; background: var(--green); }
+.registration-bar-track > svg { display: block; width: 100%; height: 100%; }
+.registration-bar-track > svg rect { fill: var(--green); }
 .registration-month-label { font-size: 9px; }
 .quick-actions { display: grid; gap: 9px; }
 .quick-action { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 7px; }

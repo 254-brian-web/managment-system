@@ -21,7 +21,6 @@ class MemberImportController extends Controller
     public function index(): View
     {
         Gate::authorize('import', Member::class);
-        $this->cleanupStagedBatches();
         $query = ImportBatch::query();
         if (! auth()->user()->isAdministrator()) $query->where('uploaded_by', auth()->id());
         return view('members.import', ['batches' => $query->latest()->limit(20)->get()]);

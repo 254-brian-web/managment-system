@@ -18,6 +18,7 @@ class MemberQrRefreshTest extends TestCase
         parent::setUp();
         config(['app.key' => 'base64:'.base64_encode(str_repeat('r', 32))]);
         config(['app.url' => 'https://members.unity.example']);
+        config(['services.qr.public_hostname_file' => null]);
     }
 
     public function test_existing_qr_has_a_visible_fresh_image_action_and_keeps_its_token_hash(): void

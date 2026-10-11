@@ -35,12 +35,12 @@
                 <form method="POST" action="{{ route('admin.staff.approve', $user) }}">@csrf<button class="button button-primary" type="submit">Approve Staff Account</button></form>
             @elseif(in_array($user->status, ['active', 'pending'], true))
                 <p class="muted">Deactivation preserves this account and blocks sign-in and protected access.</p>
-                <form method="POST" action="{{ route('admin.staff.deactivate', $user) }}" onsubmit="return confirm('Deactivate this account? The user will lose access immediately.');">
+                <form method="POST" action="{{ route('admin.staff.deactivate', $user) }}" data-confirm="Deactivate this account? The user will lose access immediately.">
                     @csrf @method('PATCH')<button class="button button-danger" type="submit">Deactivate Account</button>
                 </form>
             @elseif($user->status === 'inactive')
                 <p class="muted">Reactivation restores the previously approved state, or returns an unapproved account to pending.</p>
-                <form method="POST" action="{{ route('admin.staff.reactivate', $user) }}" onsubmit="return confirm('Reactivate this account?');">
+                <form method="POST" action="{{ route('admin.staff.reactivate', $user) }}" data-confirm="Reactivate this account?">
                     @csrf @method('PATCH')<button class="button button-primary" type="submit">Reactivate Account</button>
                 </form>
             @else

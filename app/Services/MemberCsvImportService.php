@@ -19,6 +19,7 @@ class MemberCsvImportService
         try {
             $header = fgetcsv($handle);
             if (! is_array($header)) return $this->headerError();
+            if (isset($header[0])) $header[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $header[0]);
             $header = array_map(fn ($value) => strtolower(trim((string) $value)), $header);
             if (count($header) !== count(array_unique($header)) || array_diff(self::REQUIRED, $header) !== [] || array_diff($header, self::HEADERS) !== []) {
                 return $this->headerError();

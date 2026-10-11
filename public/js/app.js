@@ -1,6 +1,11 @@
-import './bootstrap';
 const toggle = document.querySelector('[data-nav-toggle]');
 const closeTargets = document.querySelectorAll('[data-nav-close]');
+
+document.querySelectorAll('form[data-confirm]').forEach((form) => {
+    form.addEventListener('submit', (event) => {
+        if (!window.confirm(form.dataset.confirm)) event.preventDefault();
+    });
+});
 
 function closeNavigation() {
     document.body.classList.remove('nav-open');

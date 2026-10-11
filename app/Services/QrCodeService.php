@@ -14,6 +14,10 @@ use RuntimeException;
 
 class QrCodeService
 {
+    public function __construct(private readonly QrPublicUrlResolver $publicUrlResolver)
+    {
+    }
+
     public function ensureFor(Member $member, ?User $generator = null): MemberQrCode
     {
         return DB::transaction(function () use ($member, $generator): MemberQrCode {
@@ -75,12 +79,7 @@ class QrCodeService
 
         $token = $this->tokenForQr($member, $qr);
 
-        $applicationUrl = rtrim((string) config('app.url'), '/');
-        $applicationScheme = parse_url($applicationUrl, PHP_URL_SCHEME);
-        if (filter_var($applicationUrl, FILTER_VALIDATE_URL) === false
-            || ! in_array($applicationScheme, ['http', 'https'], true)) {
-            throw new RuntimeException('A valid application URL must be configured before QR codes can be generated.');
-        }
+        $applicationUrl = $this->publicUrlResolver->baseUrl();
 
         $verificationPath = route('verification.show', ['token' => $token], false);
 

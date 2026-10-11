@@ -1,5 +1,7 @@
 <?php
 
+$localAppData = getenv('LOCALAPPDATA') ?: storage_path('app');
+
 return [
 
     /*
@@ -33,6 +35,13 @@ return [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
             'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
         ],
+    ],
+
+    'qr' => [
+        'public_hostname_file' => env(
+            'QR_PUBLIC_HOSTNAME_FILE',
+            $localAppData.DIRECTORY_SEPARATOR.'UnitySacco'.DIRECTORY_SEPARATOR.'public-hostname.txt'
+        ),
     ],
 
 ];

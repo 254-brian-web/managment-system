@@ -16,6 +16,8 @@ class PublicMemberVerificationTest extends TestCase
     {
         parent::setUp();
         config(['app.key' => 'base64:'.base64_encode(str_repeat('k', 32))]);
+        config(['app.url' => 'https://members.unity.example']);
+        config(['services.qr.public_hostname_file' => null]);
     }
 
     public function test_scan_shows_the_self_service_form_without_member_details_or_raw_token(): void

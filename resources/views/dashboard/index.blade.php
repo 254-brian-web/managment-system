@@ -20,9 +20,10 @@
             <div class="panel-heading"><div><h2>Registrations per Month</h2><p class="muted">New member records created in the last 12 months</p></div></div>
             <ol class="registration-chart" aria-label="Member registrations per month">
                 @foreach($registrationsByMonth as $month)
+                    @php($barHeight = $month['count'] > 0 ? max(8, round($month['count'] / $chartMax * 100)) : 0)
                     <li class="registration-month" title="{{ $month['title'] }}: {{ $month['count'] }} registrations">
                         <strong>{{ $month['count'] }}</strong>
-                        <span class="registration-bar-track" aria-hidden="true"><span style="height: {{ $month['count'] > 0 ? max(8, round($month['count'] / $chartMax * 100)) : 0 }}%"></span></span>
+                        <span class="registration-bar-track" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none" focusable="false"><rect x="0" y="{{ 100 - $barHeight }}" width="100" height="{{ $barHeight }}" /></svg></span>
                         <span class="registration-month-label">{{ $month['label'] }}</span>
                     </li>
                 @endforeach
