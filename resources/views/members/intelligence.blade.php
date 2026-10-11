@@ -7,9 +7,12 @@
     <div>
         <p class="eyebrow">MEMBER RECORDS</p>
         <h1>Member Intelligence</h1>
-        <p class="muted">Review possible duplicate identifiers and records missing required information. Findings do not change member records.</p>
+        <p class="muted">Review possible duplicate identifiers and records missing required information. Findings do not change member records. National IDs are masked and shared contact values are withheld from downloads.</p>
     </div>
-    <a class="button button-secondary" href="{{ route('members.index') }}">View members</a>
+    <div class="heading-actions">
+        <a class="button button-secondary" href="{{ route('members.intelligence.export') }}">Download CSV report</a>
+        <a class="button button-secondary" href="{{ route('members.index') }}">View members</a>
+    </div>
 </div>
 
 <div class="stat-grid intelligence-stats">
@@ -21,6 +24,26 @@
     <article class="stat-card"><span class="stat-icon icon-green" aria-hidden="true">!</span><div><p>Incomplete records</p><strong>{{ $incomplete_member_count }}</strong><small>Missing required information</small></div></article>
     <article class="stat-card"><span class="stat-icon icon-green" aria-hidden="true">M</span><div><p>Total members reviewed</p><strong>{{ $total_members }}</strong><small>Read-only review</small></div></article>
 </div>
+
+<section class="panel">
+    <div class="panel-heading"><div><h2>Additional format checks (Python)</h2><p class="muted">Checks nonblank national IDs and mobile numbers against the existing registration formats.</p></div></div>
+    @if(! $qualityAnalysis['available'])
+        <div class="alert alert-error" role="status">{{ $qualityAnalysis['message'] }}</div>
+    @elseif($qualityAnalysis['findings'] === [])
+        <p class="intelligence-clear">No additional format issues found across {{ number_format($qualityAnalysis['summary']['records_analyzed']) }} records.</p>
+    @else
+        <p class="muted">{{ number_format($qualityAnalysis['summary']['finding_count']) }} format issues across {{ number_format($qualityAnalysis['summary']['records_analyzed']) }} records. These checks do not change member data.</p>
+        <div class="table-scroll"><table class="data-table"><thead><tr><th>Member</th><th>Field</th><th>Finding</th></tr></thead><tbody>
+            @foreach($qualityAnalysis['findings'] as $finding)
+                <tr>
+                    <td><a href="{{ route('members.show', $finding['member']) }}">{{ $finding['member']->member_number ?: 'Member profile' }}</a></td>
+                    <td>{{ str($finding['field'])->replace('_', ' ')->title() }}</td>
+                    <td>{{ $finding['code'] === 'invalid_national_id_format' ? 'National ID format is invalid' : 'Mobile number format is invalid' }}</td>
+                </tr>
+            @endforeach
+        </tbody></table></div>
+    @endif
+</section>
 
 @if($total_members === 0)
     <section class="panel empty-state intelligence-empty">

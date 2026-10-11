@@ -55,6 +55,7 @@ Route::middleware(['auth', 'role:admin,staff'])->group(function (): void {
     Route::get('/members/import/{batch}', [MemberImportController::class, 'show'])->name('members.import.show');
     Route::post('/members/import/{batch}/confirm', [MemberImportController::class, 'confirm'])->name('members.import.confirm');
     Route::get('/members/intelligence', MemberIntelligenceController::class)->name('members.intelligence');
+    Route::get('/members/intelligence/export', [MemberIntelligenceController::class, 'export'])->name('members.intelligence.export');
     Route::get('/members/export', [MemberController::class, 'export'])->name('members.export');
     Route::resource('members', MemberController::class)->only(['index', 'create', 'store', 'show', 'edit', 'update']);
     Route::post('/members/{member}/qr-code', [MemberQrCodeController::class, 'generate'])->name('members.qr.generate');
