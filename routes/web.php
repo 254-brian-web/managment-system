@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\RegisteredStaffController;
 use App\Http\Controllers\Admin\StaffApprovalController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\MemberCardController;
 use App\Http\Controllers\MemberDocumentController;
@@ -46,6 +47,7 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
 });
 
 Route::middleware(['auth', 'role:admin,staff'])->group(function (): void {
+    Route::get('/audit-logs', AuditLogController::class)->name('audit-logs.index');
     Route::get('/admin/dashboard', [DashboardController::class, 'admin'])->middleware('role:admin')->name('admin.dashboard');
     Route::get('/staff/dashboard', [DashboardController::class, 'staff'])->middleware('role:staff')->name('staff.dashboard');
     Route::get('/members/import', [MemberImportController::class, 'index'])->name('members.import');

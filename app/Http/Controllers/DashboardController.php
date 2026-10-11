@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Member;
+use App\Models\AuditLog;
 use App\Services\MemberIntelligenceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Gate;
@@ -80,6 +81,7 @@ class DashboardController extends Controller
             'incompleteMembers' => $summary['incomplete_member_count'],
             'registrationsByMonth' => $registrationsByMonth,
             'chartMax' => max(1, ...array_column($registrationsByMonth, 'count')),
+            'recentAuditEvents' => AuditLog::query()->with('user:id,name')->orderByDesc('created_at')->orderByDesc('id')->limit(5)->get(),
         ]);
     }
 }

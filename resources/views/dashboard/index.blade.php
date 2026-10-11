@@ -40,7 +40,15 @@
     </div>
 
     <section class="panel activity-panel">
-        <div class="panel-heading"><div><h2>Recent Activity</h2><p class="muted">A record of important system actions</p></div><span class="subtle-badge">Audit history will populate as modules are added</span></div>
-        <div class="empty-state"><span class="empty-icon">◷</span><strong>No recent activity yet</strong><p>Sign-in and account events will appear here when audit history is enabled.</p></div>
+        <div class="panel-heading"><div><h2>Recent Activity</h2><p class="muted">Latest recorded system actions</p></div><a class="button button-secondary button-small" href="{{ route('audit-logs.index') }}">View audit logs</a></div>
+        @if($recentAuditEvents->isEmpty())
+            <div class="empty-state"><span class="empty-icon">◷</span><strong>No recent activity</strong><p>Recorded system events will appear here.</p></div>
+        @else
+            <div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">Date and time</th><th scope="col">Actor</th><th scope="col">Event/action</th></tr></thead><tbody>
+                @foreach($recentAuditEvents as $event)
+                    <tr><td>{{ $event->created_at?->timezone('Africa/Nairobi')->format('d M Y H:i:s') }}</td><td>{{ $event->user?->name ?? 'System or unavailable account' }}</td><td>{{ $event->action }}</td></tr>
+                @endforeach
+            </tbody></table></div>
+        @endif
     </section>
 @endsection

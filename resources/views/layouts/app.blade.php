@@ -22,6 +22,9 @@
             <a class="nav-link {{ request()->routeIs('members.create') ? 'is-active' : '' }}" href="{{ route('members.create') }}"><span class="nav-icon">+</span>Register Member</a>
             <a class="nav-link {{ request()->routeIs('members.import*') ? 'is-active' : '' }}" href="{{ route('members.import') }}"><span class="nav-icon">I</span>Bulk CSV Import</a>
             @if(auth()->user()->isApproved() && in_array(auth()->user()->role, ['admin', 'staff'], true))
+                <a class="nav-link {{ request()->routeIs('audit-logs.*') ? 'is-active' : '' }}" href="{{ route('audit-logs.index') }}"><span class="nav-icon">A</span>Audit Logs</a>
+            @endif
+            @if(auth()->user()->isApproved() && in_array(auth()->user()->role, ['admin', 'staff'], true))
                 <a class="nav-link {{ request()->routeIs('members.intelligence') ? 'is-active' : '' }}" href="{{ route('members.intelligence') }}"><span class="nav-icon">!</span>Member Intelligence</a>
             @endif
             @if(auth()->user()->isAdministrator())
