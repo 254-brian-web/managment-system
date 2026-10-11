@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
+use Throwable;
 
 class MemberImportController extends Controller
 {
@@ -31,18 +32,33 @@ class MemberImportController extends Controller
         $this->cleanupStagedBatches();
         $file = $request->file('csv');
         $path = $file->storeAs('imports', Str::uuid().'.csv', 'local');
-        $inspection = $imports->inspect(Storage::disk('local')->path($path));
-        $batch = $request->user()->importBatches()->create([
-            'original_filename' => mb_substr(basename($file->getClientOriginalName()), 0, 255),
-            'total_rows' => $inspection['total'], 'valid_rows' => $inspection['valid'],
-            'duplicate_rows' => $inspection['duplicate'], 'invalid_rows' => $inspection['invalid'],
-            'status' => 'validated',
-            'summary' => ['csv_path' => $path, 'results' => $inspection['results']],
-        ]);
-        app(AuditLogger::class)->record($request, 'member.import_uploaded', $batch, [
-            'total_rows' => $inspection['total'], 'valid_rows' => $inspection['valid'],
-            'duplicate_rows' => $inspection['duplicate'], 'invalid_rows' => $inspection['invalid'],
-        ]);
+        abort_unless(is_string($path) && $path !== '', 500, 'The CSV could not be stored.');
+
+        try {
+            $inspection = $imports->inspect(Storage::disk('local')->path($path));
+            $batch = DB::transaction(function () use ($request, $file, $path, $inspection): ImportBatch {
+                $batch = $request->user()->importBatches()->create([
+                    'original_filename' => mb_substr(basename($file->getClientOriginalName()), 0, 255),
+                    'total_rows' => $inspection['total'], 'valid_rows' => $inspection['valid'],
+                    'duplicate_rows' => $inspection['duplicate'], 'invalid_rows' => $inspection['invalid'],
+                    'status' => 'validated',
+                    'summary' => ['csv_path' => $path, 'results' => $inspection['results']],
+                ]);
+                app(AuditLogger::class)->record($request, 'member.import_uploaded', $batch, [
+                    'total_rows' => $inspection['total'], 'valid_rows' => $inspection['valid'],
+                    'duplicate_rows' => $inspection['duplicate'], 'invalid_rows' => $inspection['invalid'],
+                ]);
+
+                return $batch;
+            });
+        } catch (Throwable $exception) {
+            if (! Storage::disk('local')->delete($path)) {
+                Log::error('Failed to remove a staged member CSV after import staging failed.');
+            }
+
+            throw $exception;
+        }
+
         return redirect()->route('members.import.show', $batch)->with('status', 'CSV validated. Review the results before importing valid records.');
     }
 

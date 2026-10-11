@@ -75,3 +75,21 @@ Relevant automated tests can be run with:
 ```
 
 The PHPUnit configuration uses an in-memory SQLite database. SQLite test results do not verify MySQL-specific schema behavior; `MemberQrTimestampTest::test_mysql_generated_at_column_has_no_automatic_update_clause` requires a separate MySQL test environment and remains skipped under SQLite. HTTPS phone scanning with a temporary tunnel is a separate manual check.
+
+## Phase 7 — Member CSV export
+
+Approved administrators and staff can export the member register from the **Export CSV** action on the member list. The export uses the list's current search, status, and sort filters and returns all matching records in a streamed UTF-8 CSV download. It includes member number, name, national ID, phone, email, date of birth, gender, residence, join date, and status. It excludes internal account, audit, import, document, and QR credential fields.
+
+CSV fields are written with PHP's CSV writer and quoted as needed. Text values beginning with a spreadsheet formula marker (`=`, `+`, `-`, or `@`), including when preceded by whitespace or control characters, are prefixed with an apostrophe in the raw CSV value to reduce formula execution risk in common spreadsheet software. Whether the apostrophe is visible or treated as a text marker depends on the spreadsheet application and its import settings. CSV formula handling can vary between applications, so exported files should still be treated as untrusted input. Exports include every record matching the selected filters; there is no pagination limit.
+
+### CSV import
+
+Administrators and staff with member-import permission can upload a `.csv` file up to 10 MB. The file must be valid UTF-8 text CSV, may include a UTF-8 BOM, and may contain at most 5,000 data rows. The required headers are `member_number`, `full_name`, `national_id`, `phone`, and `joined_at`. The only other accepted headers are `email`, `date_of_birth`, `gender`, `residence`, and `status`; duplicate, unknown, or missing headers are rejected. Blank optional cells are allowed, and a blank status defaults to `active`.
+
+Uploading stages the file and validates the rows for review before importing. File/header problems are reported during upload; row-level validation errors and duplicates are shown in the review and final error report, with row numbers referring to the source file including its header. Rows with a member number or national ID already present in the file or register are marked duplicate; malformed rows are marked invalid. Only valid rows are included when an authorized user explicitly confirms the batch. Duplicate and invalid rows are skipped and included in the final error report. Import confirmation runs as a database transaction, so an import failure rolls back the batch's member changes. Staged files expire after 30 days; expired files are cleaned up when a later CSV upload is processed. Batch review and confirmation are limited to administrators and the batch's uploader.
+
+### Member documents
+
+Administrators and staff with member-view permission can upload PDF, JPG/JPEG, or PNG documents up to 5 MB and download documents for members they are authorized to view. Files are stored on Laravel's private `local` disk under member-scoped, generated filenames; downloads pass through the authenticated application route and are not served as public assets. Only administrators can delete a document. Uploading another document is supported, but replacing an existing document is not currently supported.
+
+Deletion removes the document metadata and records an audit event before attempting to delete the private file. If physical deletion fails, the application logs the failure and reports that the record was removed but file cleanup failed; no automatic retry or cleanup process is currently provided. The unreferenced file remains under private storage until an authorized operator handles it.

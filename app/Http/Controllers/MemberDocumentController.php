@@ -73,7 +73,12 @@ class MemberDocumentController extends Controller
             $document->delete();
         });
         if (Storage::disk('local')->exists($path) && ! Storage::disk('local')->delete($path)) {
-            Log::error('A deleted member document could not be removed from private storage.', ['member_id' => $member->id]);
+            Log::error('A deleted member document could not be removed from private storage.', [
+                'member_id' => $member->id,
+                'document_id' => $document->id,
+            ]);
+
+            return back()->with('error', 'The document record was removed, but its private file could not be deleted. Contact an administrator.');
         }
 
         return back()->with('status', 'Document removed.');

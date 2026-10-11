@@ -6,9 +6,12 @@ use App\Models\Member;
 use App\Models\QrCode;
 use App\Models\User;
 use App\Models\ImportBatch;
+use App\Services\AuditLogger;
+use App\Services\MemberCsvImportService;
 use App\Services\QrCodeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -124,6 +127,35 @@ class MemberPhaseThreeTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'member.document_deleted', 'record_id' => $member->id]);
     }
 
+    public function test_document_delete_reports_and_logs_private_file_cleanup_failure(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->create(['role' => 'admin']);
+        $member = $this->createMember();
+        $this->actingAs($admin)->post(route('members.documents.store', $member), [
+            'document' => UploadedFile::fake()->create('identity.pdf', 20, 'application/pdf'),
+        ])->assertRedirect();
+        $document = $member->documents()->firstOrFail();
+
+        $failedDisk = \Mockery::mock();
+        $failedDisk->shouldReceive('exists')->once()->with($document->storage_path)->andReturnTrue();
+        $failedDisk->shouldReceive('delete')->once()->with($document->storage_path)->andReturnFalse();
+        Storage::shouldReceive('disk')->twice()->with('local')->andReturn($failedDisk);
+        Log::shouldReceive('error')->once()->with(
+            'A deleted member document could not be removed from private storage.',
+            ['member_id' => $member->id, 'document_id' => $document->id],
+        );
+
+        $this->from(route('members.show', $member))
+            ->delete(route('members.documents.destroy', [$member, $document]))
+            ->assertRedirect(route('members.show', $member))
+            ->assertSessionHas('error', 'The document record was removed, but its private file could not be deleted. Contact an administrator.')
+            ->assertSessionMissing('status')
+            ->assertDontSee('identity.pdf');
+
+        $this->assertDatabaseMissing('documents', ['id' => $document->id]);
+    }
+
     public function test_document_upload_compensates_if_database_audit_write_fails(): void
     {
         Storage::fake('local');
@@ -181,6 +213,30 @@ class MemberPhaseThreeTest extends TestCase
         $this->assertArrayNotHasKey('csv_path', $batch->fresh()->summary);
     }
 
+    public function test_csv_staging_failure_rolls_back_batch_audit_and_staged_file(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $csv = "member_number,full_name,national_id,phone,joined_at\n".
+            "US-0001,Amina Otieno,12345678,0712345678,2026-09-01\n";
+
+        $this->mock(AuditLogger::class)->shouldReceive('record')->once()->andThrow(new \RuntimeException('Audit storage failed.'));
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->actingAs($staff)->post(route('members.import.store'), [
+                'csv' => UploadedFile::fake()->createWithContent('roster.csv', $csv),
+            ]);
+            $this->fail('The audit write exception should be propagated.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Audit storage failed.', $exception->getMessage());
+        }
+
+        $this->assertDatabaseCount('import_batches', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles('imports'));
+    }
+
     public function test_csv_upload_rejects_executable_content_with_a_csv_extension(): void
     {
         $staff = User::factory()->create();
@@ -208,6 +264,23 @@ class MemberPhaseThreeTest extends TestCase
         $this->assertSame(1, $batch->total_rows);
         $this->assertSame(1, $batch->valid_rows);
         $this->assertSame(0, $batch->invalid_rows);
+    }
+
+    public function test_csv_import_parses_standard_escaped_quotes_after_backslashes(): void
+    {
+        $name = 'Taylor\\"Unity Cooperative';
+        $stream = fopen('php://temp', 'r+');
+        fputcsv($stream, MemberCsvImportService::HEADERS, ',', '"', '');
+        fputcsv($stream, ['US-QUOTE-0001', $name, '98765432', '0712345678', '', '', '', '', '2026-09-01', 'active'], ',', '"', '');
+        rewind($stream);
+        $contents = stream_get_contents($stream);
+        fclose($stream);
+
+        $upload = UploadedFile::fake()->createWithContent('quoted.csv', $contents);
+        $inspection = app(MemberCsvImportService::class)->inspect($upload->getRealPath());
+
+        $this->assertSame(1, $inspection['valid']);
+        $this->assertSame($name, $inspection['valid_rows'][0]['data']['full_name']);
     }
 
     public function test_csv_import_detects_duplicate_national_ids_within_the_file(): void

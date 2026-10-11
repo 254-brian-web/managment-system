@@ -17,7 +17,7 @@ class MemberCsvImportService
         if ($handle === false) return $this->headerError();
 
         try {
-            $header = fgetcsv($handle);
+            $header = fgetcsv($handle, null, ',', '"', '');
             if (! is_array($header)) return $this->headerError();
             if (isset($header[0])) $header[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $header[0]);
             $header = array_map(fn ($value) => strtolower(trim((string) $value)), $header);
@@ -31,7 +31,7 @@ class MemberCsvImportService
             $validRows = [];
             $line = 1;
             $total = $valid = $duplicate = $invalid = 0;
-            while (($values = fgetcsv($handle)) !== false) {
+            while (($values = fgetcsv($handle, null, ',', '"', '')) !== false) {
                 $line++;
                 if ($values === [null] || (count($values) === 1 && trim((string) $values[0]) === '')) continue;
                 $total++;
