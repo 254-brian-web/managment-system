@@ -29,11 +29,12 @@ class MemberController extends Controller
         return view('members.index', compact('members', 'filters'));
     }
 
-    public function export(Request $request): StreamedResponse
+    public function export(Request $request, AuditLogger $audit): StreamedResponse
     {
         Gate::authorize('viewAny', Member::class);
 
         $filters = $this->validatedFilters($request);
+        $audit->record($request, 'members.csv_exported');
         $members = $this->filteredMembers($filters)->select([
             'member_number', 'full_name', 'national_id', 'phone', 'email',
             'date_of_birth', 'gender', 'residence', 'joined_at', 'status',

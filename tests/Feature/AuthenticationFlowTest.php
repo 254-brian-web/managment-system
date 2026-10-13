@@ -195,4 +195,33 @@ class AuthenticationFlowTest extends TestCase
             ->assertHeader('X-Frame-Options', 'DENY')
             ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     }
+
+    public function test_session_cookie_is_secure_only_for_https_from_the_trusted_local_proxy(): void
+    {
+        config(['session.secure' => null]);
+
+        $localResponse = $this->get('http://127.0.0.1/login')->assertOk();
+        $localCookie = collect($localResponse->headers->getCookies())
+            ->first(fn ($cookie) => $cookie->getName() === config('session.cookie'));
+        $this->assertNotNull($localCookie);
+        $this->assertFalse($localCookie->isSecure());
+
+        $proxiedResponse = $this->withServerVariables([
+            'REMOTE_ADDR' => '127.0.0.1',
+            'HTTP_X_FORWARDED_PROTO' => 'https',
+        ])->get('http://127.0.0.1/login')->assertOk();
+        $proxiedCookie = collect($proxiedResponse->headers->getCookies())
+            ->first(fn ($cookie) => $cookie->getName() === config('session.cookie'));
+        $this->assertNotNull($proxiedCookie);
+        $this->assertTrue($proxiedCookie->isSecure());
+
+        $untrustedResponse = $this->withServerVariables([
+            'REMOTE_ADDR' => '203.0.113.10',
+            'HTTP_X_FORWARDED_PROTO' => 'https',
+        ])->get('http://127.0.0.1/login')->assertOk();
+        $untrustedCookie = collect($untrustedResponse->headers->getCookies())
+            ->first(fn ($cookie) => $cookie->getName() === config('session.cookie'));
+        $this->assertNotNull($untrustedCookie);
+        $this->assertFalse($untrustedCookie->isSecure());
+    }
 }

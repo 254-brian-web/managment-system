@@ -75,6 +75,7 @@ class MemberPhaseThreeTest extends TestCase
         $this->actingAs($staff)->get(route('members.documents.download', [$member, $document]))->assertOk();
         $this->actingAs($staff)->get(route('members.documents.download', [$other, $document]))->assertNotFound();
         $this->assertDatabaseHas('audit_logs', ['action' => 'member.document_uploaded', 'record_id' => $member->id]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'member.document_downloaded', 'record_id' => $member->id]);
     }
 
     public function test_document_upload_validates_file_type_and_role(): void

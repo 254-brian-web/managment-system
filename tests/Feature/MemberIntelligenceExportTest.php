@@ -50,6 +50,12 @@ class MemberIntelligenceExportTest extends TestCase
             $this->assertContains(['Duplicate member number', 'US-1001', 'Amina Otieno', '••••22', ''], $rows);
             $this->assertContains(['Duplicate national ID', 'US-1001', 'Amina Otieno', '••••22', ''], $rows);
             $this->assertStringNotContainsString('11112222', $response->streamedContent());
+            $this->assertDatabaseHas('audit_logs', [
+                'user_id' => $user->id,
+                'action' => 'member.intelligence_exported',
+                'record_id' => null,
+                'details' => null,
+            ]);
         }
     }
 

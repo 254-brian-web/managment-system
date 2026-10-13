@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\Member;
+use App\Services\AuditLogger;
 use App\Services\QrCodeService;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 
@@ -22,7 +24,7 @@ class MemberCardController extends Controller
         ], 200, $this->privateHeaders());
     }
 
-    public function download(Member $member, QrCodeService $qrCodes): Response
+    public function download(Request $request, Member $member, QrCodeService $qrCodes, AuditLogger $audit): Response
     {
         Gate::authorize('view', $member);
         $member->loadMissing('qrCode');
@@ -44,6 +46,7 @@ class MemberCardController extends Controller
             'nameFontSize' => $nameFontSize,
             'nameStartY' => $nameStartY,
         ])->render();
+        $audit->record($request, 'member.card_downloaded', $member);
 
         return response($svg, 200, $this->privateHeaders() + [
             'Content-Type' => 'image/svg+xml; charset=UTF-8',

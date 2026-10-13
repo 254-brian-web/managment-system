@@ -166,6 +166,12 @@ class MemberCardTest extends TestCase
         $this->actingAs($staff)->get(route('members.card.show', $member))->assertOk();
         $this->get(route('members.card.download', $member))->assertOk();
 
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $staff->id,
+            'action' => 'member.card_downloaded',
+            'record_id' => $member->id,
+        ]);
+
         $this->assertDatabaseCount('qr_codes', 1);
         $this->assertSame($originalHash, $qr->fresh()->token_hash);
         $this->assertSame($originalGeneratedAt, $qr->fresh()->generated_at->toDateTimeString());

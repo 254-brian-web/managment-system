@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Member;
+use App\Services\AuditLogger;
 use App\Services\MemberIntelligenceService;
 use App\Services\MemberQualityAnalysisService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\View\View;
@@ -21,9 +23,10 @@ class MemberIntelligenceController extends Controller
         ]);
     }
 
-    public function export(MemberIntelligenceService $intelligence): StreamedResponse
+    public function export(Request $request, MemberIntelligenceService $intelligence, AuditLogger $audit): StreamedResponse
     {
         Gate::authorize('viewIntelligence', Member::class);
+        $audit->record($request, 'member.intelligence_exported');
 
         $report = $intelligence->report();
         $findings = [

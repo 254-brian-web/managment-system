@@ -7,6 +7,7 @@ use App\Models\Document;
 use App\Models\Member;
 use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -50,11 +51,12 @@ class MemberDocumentController extends Controller
         return back()->with('status', 'Document uploaded securely.');
     }
 
-    public function download(Member $member, Document $document): StreamedResponse
+    public function download(Request $request, Member $member, Document $document, AuditLogger $audit): StreamedResponse
     {
         Gate::authorize('viewDocument', $member);
         abort_unless($document->member_id === $member->id && $this->isSafePath($member, $document), 404);
         abort_unless(Storage::disk('local')->exists($document->storage_path), 404);
+        $audit->record($request, 'member.document_downloaded', $member, ['document_id' => $document->id]);
 
         return Storage::disk('local')->download($document->storage_path, $document->original_name, [
             'X-Content-Type-Options' => 'nosniff',

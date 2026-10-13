@@ -14,8 +14,9 @@ class MemberCsvExportTest extends TestCase
     public function test_authorized_staff_can_download_member_csv_with_expected_headers_and_data(): void
     {
         $this->createMember();
+        $staff = User::factory()->create();
 
-        $response = $this->actingAs(User::factory()->create())
+        $response = $this->actingAs($staff)
             ->get(route('members.export'))
             ->assertOk()
             ->assertHeader('Content-Type', 'text/csv; charset=UTF-8')
@@ -32,6 +33,12 @@ class MemberCsvExportTest extends TestCase
             'US-0001', 'Amina Otieno', '12345678', '0712345678', 'amina@example.test',
             '1990-06-15', 'Female', 'Kisumu', '2026-09-01', 'active',
         ], $rows[1]);
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $staff->id,
+            'action' => 'members.csv_exported',
+            'record_id' => null,
+            'details' => null,
+        ]);
     }
 
     public function test_authorized_admin_can_download_member_csv(): void
