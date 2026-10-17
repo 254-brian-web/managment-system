@@ -33,12 +33,17 @@ Route::middleware('guest')->group(function (): void {
     Route::post('/staff/register', [RegisteredStaffController::class, 'store'])->name('staff.register.store');
 });
 
-Route::middleware('auth')->group(function (): void {
+Route::middleware(['session.timeout', 'auth'])->group(function (): void {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
+    Route::post('/session/keep-alive', fn () => response()->json(['ok' => true]))->name('session.keep-alive');
 });
 
-Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function (): void {
+Route::get('/session/status', fn () => response()->json(['authenticated' => Auth::check()]))
+    ->middleware('session.timeout')
+    ->name('session.status');
+
+Route::middleware(['session.timeout', 'auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function (): void {
     Route::get('/staff', [StaffApprovalController::class, 'index'])->name('staff.index');
     Route::post('/staff/{userId}/approve', [StaffApprovalController::class, 'approve'])->name('staff.approve');
     Route::get('/staff/{userId}', [StaffApprovalController::class, 'show'])->name('staff.show');
@@ -46,7 +51,7 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
     Route::patch('/staff/{userId}/reactivate', [StaffApprovalController::class, 'reactivate'])->name('staff.reactivate');
 });
 
-Route::middleware(['auth', 'role:admin,staff'])->group(function (): void {
+Route::middleware(['session.timeout', 'auth', 'role:admin,staff'])->group(function (): void {
     Route::get('/audit-logs', AuditLogController::class)->name('audit-logs.index');
     Route::get('/admin/dashboard', [DashboardController::class, 'admin'])->middleware('role:admin')->name('admin.dashboard');
     Route::get('/staff/dashboard', [DashboardController::class, 'staff'])->middleware('role:staff')->name('staff.dashboard');

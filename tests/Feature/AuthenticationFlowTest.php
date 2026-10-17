@@ -139,6 +139,164 @@ class AuthenticationFlowTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'login.succeeded', 'user_id' => $staff->id]);
     }
 
+    public function test_expired_authenticated_session_is_invalidated_and_shows_timeout_notice(): void
+    {
+        $staff = User::factory()->create();
+
+        $response = $this->actingAs($staff)
+            ->withSession(['_last_authenticated_activity' => now()->subMinutes(31)->timestamp])
+            ->get('/members')
+            ->assertRedirect(route('login'))
+            ->assertSessionHas('timeout_notice', 'Your session has timed out. Please log in again.');
+
+        $this->assertStringContainsString('no-store', strtolower((string) $response->headers->get('Cache-Control')));
+
+        $this->assertGuest();
+        $this->get('/login')->assertOk()->assertSee('Your session has timed out. Please log in again.');
+    }
+
+    public function test_expired_session_returns_json_for_json_requests(): void
+    {
+        $staff = User::factory()->create();
+
+        $response = $this->actingAs($staff)
+            ->withSession(['_last_authenticated_activity' => now()->subMinutes(31)->timestamp])
+            ->getJson('/members')
+            ->assertUnauthorized()
+            ->assertExactJson(['message' => 'Your session has timed out. Please log in again.']);
+
+        $this->assertStringContainsString('no-store', strtolower((string) $response->headers->get('Cache-Control')));
+
+        $this->assertGuest();
+    }
+
+    public function test_unauthenticated_direct_request_cannot_access_protected_data(): void
+    {
+        $this->get('/members')
+            ->assertRedirect(route('login'))
+            ->assertSessionMissing('timeout_notice');
+    }
+
+    public function test_authenticated_pages_are_not_cached_and_keep_alive_uses_existing_session(): void
+    {
+        $staff = User::factory()->create();
+
+        $response = $this->actingAs($staff)->get('/staff/dashboard')
+            ->assertOk();
+
+        $this->assertStringContainsString('no-store', strtolower((string) $response->headers->get('Cache-Control')));
+
+        $this->postJson('/session/keep-alive')
+            ->assertOk()
+            ->assertExactJson(['ok' => true]);
+    }
+
+    public function test_session_status_confirms_authentication_without_refreshing_inactivity_clock(): void
+    {
+        $staff = User::factory()->create();
+        $lastActivity = now()->subMinutes(12)->timestamp;
+
+        $this->actingAs($staff)
+            ->withSession(['_last_authenticated_activity' => $lastActivity])
+            ->getJson('/session/status')
+            ->assertOk()
+            ->assertExactJson(['authenticated' => true]);
+
+        $this->assertSame($lastActivity, session('_last_authenticated_activity'));
+    }
+
+    public function test_session_status_rejects_expired_and_unauthenticated_sessions(): void
+    {
+        $staff = User::factory()->create();
+
+        $this->actingAs($staff)
+            ->withSession(['_last_authenticated_activity' => now()->subMinutes(31)->timestamp])
+            ->getJson('/session/status')
+            ->assertUnauthorized()
+            ->assertExactJson([
+                'authenticated' => false,
+                'timed_out' => true,
+                'message' => 'Your session has timed out. Please log in again.',
+            ]);
+
+        $this->assertGuest();
+
+        $this->getJson('/session/status')
+            ->assertUnauthorized()
+            ->assertExactJson([
+                'authenticated' => false,
+                'timed_out' => false,
+                'message' => 'Your sign-in is no longer active. Please log in again.',
+            ]);
+    }
+
+    public function test_marker_shaped_cookie_does_not_authenticate_a_session(): void
+    {
+        $this->withCredentials()->withCookie('unity_sacco_authenticated', '1')
+            ->getJson('/session/status')
+            ->assertUnauthorized()
+            ->assertJsonPath('authenticated', false)
+            ->assertJsonPath('timed_out', true);
+
+        $this->assertGuest();
+    }
+
+    public function test_restored_authentication_without_an_activity_clock_is_rejected_with_marker_cookie(): void
+    {
+        $staff = User::factory()->create();
+
+        $this->actingAs($staff)
+            ->withCredentials()
+            ->withCookie('unity_sacco_authenticated', '1')
+            ->getJson('/session/status')
+            ->assertUnauthorized()
+            ->assertExactJson([
+                'authenticated' => false,
+                'timed_out' => true,
+                'message' => 'Your session has timed out. Please log in again.',
+            ]);
+
+        $this->assertGuest();
+    }
+
+    public function test_login_rotates_session_id_and_keeps_timeout_and_validation_messages_distinct(): void
+    {
+        $staff = User::factory()->create(['password' => 'Staff password 2026']);
+        $this->get('/login');
+        $sessionIdBeforeLogin = app('session')->getId();
+
+        $this->post('/login', ['login' => $staff->email, 'password' => 'Staff password 2026'])
+            ->assertRedirect('/dashboard');
+
+        $this->assertNotSame($sessionIdBeforeLogin, app('session')->getId());
+        auth()->logout();
+        $errors = (new \Illuminate\Support\ViewErrorBag())->put(
+            'default',
+            new \Illuminate\Support\MessageBag(['login' => 'These sign-in details could not be verified.']),
+        );
+
+        $this->withSession([
+            'timeout_notice' => 'Your session has timed out. Please log in again.',
+            'errors' => $errors,
+        ])
+            ->get('/login')->assertOk()
+            ->assertSee('Your session has timed out. Please log in again.')
+            ->assertSee('These sign-in details could not be verified.');
+    }
+
+    public function test_authenticated_layout_contains_accessible_back_prompt_actions(): void
+    {
+        $staff = User::factory()->create();
+
+        $this->actingAs($staff)->get('/staff/dashboard')
+            ->assertOk()
+            ->assertSee('data-session-dialog', false)
+            ->assertSee('You are still logged in to Unity SACCO. Do you want to log out?')
+            ->assertSee('data-session-cancel', false)
+            ->assertSee('data-session-logout', false)
+            ->assertSee('data-session-continue', false);
+    }
+
     public function test_administrator_can_open_only_admin_dashboard(): void
     {
         $admin = User::factory()->create(['role' => 'admin', 'email' => 'admin@example.com']);
@@ -183,8 +341,14 @@ class AuthenticationFlowTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)->post('/logout')->assertRedirect('/login');
+        $response = $this->actingAs($user)
+            ->withSession(['logout_probe' => 'present'])
+            ->post('/logout')
+            ->assertRedirect('/login')
+            ->assertSessionMissing('logout_probe');
+
         $this->assertGuest();
+        $response->assertCookieExpired('unity_sacco_authenticated');
         $this->assertDatabaseHas('audit_logs', ['action' => 'logout', 'user_id' => $user->id]);
     }
 

@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="{{ asset('css/app.css') }}">
     <script src="{{ asset('js/app.js') }}" defer></script>
 </head>
-<body class="app-shell">
+<body class="app-shell" data-authenticated-page data-session-lifetime="{{ (int) config('session.lifetime', 30) }}" data-session-last-activity="{{ session('_last_authenticated_activity', now()->timestamp) }}" data-session-keep-alive-url="{{ route('session.keep-alive') }}" data-session-status-url="{{ route('session.status') }}" data-login-url="{{ route('login') }}">
     <div class="mobile-scrim" data-nav-close></div>
     <aside class="sidebar" id="primary-navigation" aria-label="Main navigation">
         <a class="brand" href="{{ route('dashboard') }}">
@@ -53,5 +53,15 @@
             @yield('content')
         </main>
     </div>
+    <dialog class="session-dialog" data-session-dialog aria-labelledby="session-dialog-title" aria-describedby="session-dialog-message">
+        <h2 id="session-dialog-title" data-session-dialog-title>You are currently logged in.</h2>
+        <p id="session-dialog-message" data-session-dialog-message>You are still logged in to Unity SACCO. Do you want to log out?</p>
+        <div class="session-dialog-actions">
+            <form method="POST" action="{{ route('logout') }}" data-session-logout>@csrf<button class="button button-danger" type="submit">Log out</button></form>
+            <button class="button button-secondary" type="button" data-session-cancel>Cancel</button>
+            <button class="button button-primary" type="button" data-session-continue hidden>Continue working</button>
+            <button class="button button-secondary" type="button" data-session-retry hidden>Retry session check</button>
+        </div>
+    </dialog>
 </body>
 </html>
