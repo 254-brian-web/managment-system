@@ -136,8 +136,19 @@ class MemberManagementTest extends TestCase
             'created_at' => now(),
         ]);
 
-        $this->actingAs($staff)->get(route('members.show', $member))
-            ->assertOk()->assertSee('Amina Otieno')->assertSee('12345678')->assertSee('Member information')->assertSee('Record history');
+        $response = $this->actingAs($staff)->get(route('members.show', $member))
+            ->assertOk()->assertSee('Amina Otieno')->assertSee('12345678')->assertSee('Member information')->assertSee('Membership status')->assertSee('Member documents')->assertSee('Record history');
+
+        $this->assertMatchesRegularExpression(
+            '/<div class="member-profile-column">\s*<section class="panel status-panel".*?<section class="panel" aria-labelledby="member-documents-title">/s',
+            $response->getContent()
+        );
+        $response->assertSee('accept=".pdf,.jpg,.jpeg,.png"', false)
+            ->assertSee('value="identity"', false)
+            ->assertSee('value="application"', false)
+            ->assertSee('value="photo"', false)
+            ->assertSee('value="other"', false)
+            ->assertSee('Upload securely');
     }
 
     public function test_member_can_be_edited_and_existing_unique_values_are_allowed(): void

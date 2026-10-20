@@ -199,7 +199,8 @@ h2 { margin-bottom: 3px; font-size: 16px; line-height: 1.4; }
 .form-grid .field input, .form-grid .field select { min-height: 45px; }
 .form-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 24px; padding-top: 18px; border-top: 1px solid #edf1ee; }
 .form-footer p { margin: 0; font-size: 11px; }
-.member-profile-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(270px, .8fr); align-items: start; gap: 18px; margin-bottom: 18px; }
+.member-profile-layout { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(320px, .8fr); align-items: start; gap: 18px; margin-bottom: 18px; }
+.member-profile-column { display: grid; align-content: start; gap: 18px; min-width: 0; }
 .member-details-panel .panel-heading { align-items: center; }
 .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin: 0; }
 .detail-grid div { padding: 13px 0; border-bottom: 1px solid #edf1ee; }
@@ -216,6 +217,9 @@ h2 { margin-bottom: 3px; font-size: 16px; line-height: 1.4; }
     .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .page-content { padding-right: 24px; padding-left: 24px; }
 }
+@media (max-width: 1000px) {
+    .member-profile-layout { grid-template-columns: 1fr; }
+}
 @media (max-width: 800px) {
     .sidebar { transform: translateX(-100%); transition: transform .18s ease; }
     .nav-open .sidebar { transform: translateX(0); }
@@ -228,11 +232,10 @@ h2 { margin-bottom: 3px; font-size: 16px; line-height: 1.4; }
     .dashboard-grid { grid-template-columns: 1fr; }
     .filter-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .staff-detail-grid { grid-template-columns: 1fr; }
-    .member-profile-grid { grid-template-columns: 1fr; }
+    .member-profile-layout { grid-template-columns: 1fr; }
     .member-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .filter-search { grid-column: 1 / -1; }
-    .document-upload { grid-template-columns: 1fr 1fr; }
-    .document-upload button { grid-column: 1 / -1; }
+    .document-upload { grid-template-columns: minmax(0, 1fr) minmax(0, 160px); }
     .import-workflow { justify-content: flex-start; }
 }
 @media (max-width: 520px) {
@@ -260,7 +263,8 @@ h2 { margin-bottom: 3px; font-size: 16px; line-height: 1.4; }
     .pagination-actions { justify-content: space-between; }
     .heading-actions { width: 100%; }
     .heading-actions .button { flex: 1; }
-    .document-upload, .import-upload { grid-template-columns: 1fr; }
+    .document-upload, .import-upload { grid-template-columns: minmax(0, 1fr); }
+    .document-upload button { justify-self: stretch; }
     .confirm-import { align-items: flex-start; flex-direction: column; }
     .import-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -309,7 +313,6 @@ h2 { margin-bottom: 3px; font-size: 16px; line-height: 1.4; }
 .intelligence-clear { margin: 0; padding: 12px; border-radius: 6px; color: #11623b; background: #edf8f1; font-size: 13px; }
 .intelligence-empty { min-height: 210px; }
 .qr-revoke-form { margin-top: 10px; }
-.phase-three-grid { margin-top: 18px; }
 .qr-card { display: grid; justify-items: center; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
 .qr-card img { width: min(100%, 220px); height: auto; }
 .qr-card p { margin: 7px 0 0; color: var(--muted); font-size: 11px; }
@@ -317,7 +320,9 @@ h2 { margin-bottom: 3px; font-size: 16px; line-height: 1.4; }
 .member-card-preview strong { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
 .member-card-preview span { margin-top: 8px; font-size: 17px; font-weight: 700; }
 .member-card-preview small { color: #d8eae0; }
-.document-upload { display: grid; grid-template-columns: minmax(0, 1fr) 160px auto; align-items: end; gap: 12px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+.document-upload { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 160px); align-items: end; gap: 12px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+.document-upload .field, .document-upload input[type="file"] { min-width: 0; }
+.document-upload button { grid-column: 1 / -1; justify-self: end; }
 .document-upload input[type="file"], .import-upload input[type="file"] { width: 100%; min-height: 44px; padding: 8px; border: 1px dashed #aac9b7; border-radius: 6px; color: var(--muted); background: #fbfdfb; }
 .inline-form { display: inline-flex; margin-left: 4px; }
 .import-panel { margin-bottom: 18px; }

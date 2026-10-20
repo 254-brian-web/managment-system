@@ -4,6 +4,7 @@
 
 @section('content')
     <div class="page-heading"><div><div class="eyebrow">UNITY SACCO · MEMBERSHIP</div><h1>Bulk CSV import</h1><p class="muted">Upload, validate and review a file before importing any member records.</p></div><a class="button button-secondary" href="{{ route('members.index') }}">Back to members</a></div>
+    @include('members._bulk-operations')
     @if(session('status'))<div class="alert alert-success" role="status">{{ session('status') }}</div>@endif
     @if($errors->any())<div class="alert alert-error" role="alert">{{ $errors->first() }}</div>@endif
     <section class="panel import-workflow" aria-label="Import workflow"><span class="workflow-active">1 Upload CSV</span><span>2 Validate</span><span>3 Review results</span><span>4 Import valid records</span><span>5 Error report</span></section>

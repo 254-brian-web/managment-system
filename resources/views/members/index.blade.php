@@ -5,8 +5,10 @@
 @section('content')
     <div class="page-heading">
         <div><div class="eyebrow">UNITY SACCO · MEMBERSHIP</div><h1>Members</h1><p class="muted">Search and manage member records.</p></div>
-        <div class="heading-actions"><a class="button button-secondary" href="{{ route('members.export', request()->only(['search', 'status', 'sort', 'direction'])) }}">Export CSV</a><a class="button button-secondary" href="{{ route('members.import') }}">Import CSV</a><a class="button button-primary" href="{{ route('members.create') }}">Register member</a></div>
+        <div class="heading-actions"><a class="button button-primary" href="{{ route('members.create') }}">Register member</a></div>
     </div>
+
+    @include('members._bulk-operations')
 
     @if(session('status'))<div class="alert alert-success" role="status">{{ session('status') }}</div>@endif
 
