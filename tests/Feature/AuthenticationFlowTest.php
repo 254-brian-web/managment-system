@@ -5,8 +5,11 @@ namespace Tests\Feature;
 use App\Models\AuditLog;
 use App\Models\Member;
 use App\Models\User;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class AuthenticationFlowTest extends TestCase
@@ -15,8 +18,218 @@ class AuthenticationFlowTest extends TestCase
 
     public function test_login_page_and_staff_registration_page_are_public(): void
     {
-        $this->get('/login')->assertOk()->assertSee('Welcome back')->assertSee('Register as staff');
+        $this->get('/login')->assertOk()->assertSee('Welcome back')->assertSee('Register as staff')->assertSee('Forgot Password?');
         $this->get('/staff/register')->assertOk()->assertSee('Request staff access');
+    }
+
+    public function test_password_reset_request_uses_registered_email_for_account_with_null_username(): void
+    {
+        Notification::fake();
+        $user = User::factory()->create(['username' => null, 'email' => 'reset@example.com']);
+
+        $this->get(route('password.request'))
+            ->assertOk()
+            ->assertDontSee('name="username"', false)
+            ->assertSee('name="email"', false);
+        $this->post(route('password.email'), ['email' => 'RESET@example.com'])
+            ->assertRedirect()
+            ->assertSessionHas('status', 'If the email address matches an account, a password reset link will be sent.');
+
+        $token = null;
+        Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use (&$token): bool {
+            $token = $notification->token;
+
+            return true;
+        });
+
+        $this->post(route('password.email'), ['email' => $user->email])
+            ->assertSessionHas('status', 'If the email address matches an account, a password reset link will be sent.');
+        Notification::assertSentToTimes($user, ResetPassword::class, 1);
+
+        $this->assertMatchesRegularExpression('/\A[a-f0-9]{64}\z/', $token);
+        $this->assertSame(1440, config('auth.passwords.users.expire'));
+        $this->assertSame(60, config('auth.passwords.users.throttle'));
+        $storedToken = DB::table('password_reset_tokens')->where('email', $user->email)->value('token');
+        $this->assertNotSame($token, $storedToken);
+        $this->assertTrue(Hash::check($token, $storedToken));
+    }
+
+    public function test_password_reset_request_does_not_disclose_unknown_email_addresses(): void
+    {
+        Notification::fake();
+        $knownUser = User::factory()->create(['username' => null, 'email' => 'known@example.com']);
+        $genericStatus = 'If the email address matches an account, a password reset link will be sent.';
+
+        $knownResponse = $this->from(route('password.request'))
+            ->post(route('password.email'), ['email' => $knownUser->email])
+            ->assertRedirect(route('password.request'))
+            ->assertSessionHas('status', $genericStatus);
+        Notification::assertSentTo($knownUser, ResetPassword::class);
+
+        $unknownResponse = $this->from(route('password.request'))
+            ->post(route('password.email'), ['email' => 'unknown@example.com'])
+            ->assertRedirect(route('password.request'))
+            ->assertSessionHas('status', $genericStatus);
+
+        $this->assertSame($knownResponse->getSession()->get('status'), $unknownResponse->getSession()->get('status'));
+        Notification::assertSentToTimes($knownUser, ResetPassword::class, 1);
+    }
+
+    public function test_approved_staff_can_sign_in_with_the_new_password(): void
+    {
+        Notification::fake();
+        $user = User::factory()->create([
+            'username' => 'approved.reset',
+            'email' => 'approved-reset@example.com',
+            'role' => 'staff',
+            'status' => 'active',
+            'password' => 'Old password 2026',
+        ]);
+        $token = null;
+
+        $this->post(route('password.email'), ['email' => $user->email])->assertRedirect();
+        Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use (&$token): bool {
+            $token = $notification->token;
+
+            return true;
+        });
+
+        $this->post(route('password.update'), [
+            'token' => $token,
+            'email' => $user->email,
+            'password' => 'New secure password 2026',
+            'password_confirmation' => 'New secure password 2026',
+        ])->assertRedirect(route('login'));
+
+        $this->post('/login', ['login' => $user->email, 'password' => 'New secure password 2026'])
+            ->assertRedirect('/dashboard');
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_password_reset_requests_are_rate_limited(): void
+    {
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $this->post(route('password.email'), ['email' => 'unknown@example.com'])
+                ->assertRedirect();
+        }
+
+        $this->post(route('password.email'), ['email' => 'unknown@example.com'])
+            ->assertTooManyRequests();
+    }
+
+    public function test_valid_reset_token_changes_password_without_changing_account_approval(): void
+    {
+        Notification::fake();
+        $user = User::factory()->create([
+            'username' => 'pending.reset',
+            'email' => 'pending-reset@example.com',
+            'role' => 'staff',
+            'status' => 'pending',
+            'password' => 'Old password 2026',
+        ]);
+        $token = null;
+
+        $this->post(route('password.email'), ['email' => $user->email])->assertRedirect();
+        Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use (&$token): bool {
+            $token = $notification->token;
+
+            return true;
+        });
+
+        $resetForm = $this->get(route('password.reset', ['token' => $token, 'email' => $user->email]))
+            ->assertOk()
+            ->assertSee('Choose a new password');
+        $cacheControl = strtolower((string) $resetForm->headers->get('Cache-Control'));
+        $this->assertStringContainsString('private', $cacheControl);
+        $this->assertStringContainsString('no-store', $cacheControl);
+        $this->assertStringContainsString('max-age=0', $cacheControl);
+
+        $this->post(route('password.update'), [
+            'token' => $token,
+            'email' => $user->email,
+            'password' => 'New secure password 2026',
+            'password_confirmation' => 'New secure password 2026',
+        ])->assertRedirect(route('login'))
+            ->assertSessionHas('status', 'Your password has been reset. You can now sign in.');
+
+        $user->refresh();
+        $this->assertTrue(Hash::check('New secure password 2026', $user->password));
+        $this->assertFalse(Hash::check('Old password 2026', $user->password));
+        $this->assertSame('staff', $user->role);
+        $this->assertSame('pending', $user->status);
+        $this->assertGuest();
+
+        $this->post('/login', ['login' => $user->email, 'password' => 'New secure password 2026'])
+            ->assertSessionHasErrors('login');
+        $this->assertGuest();
+
+        $this->post(route('password.update'), [
+            'token' => $token,
+            'email' => $user->email,
+            'password' => 'Another secure password 2026',
+            'password_confirmation' => 'Another secure password 2026',
+        ])->assertSessionHasErrors('email');
+    }
+
+    public function test_password_reset_rejects_invalid_tokens_short_passwords_and_confirmation_mismatches(): void
+    {
+        $user = User::factory()->create(['email' => 'invalid-reset@example.com', 'password' => 'Old password 2026']);
+
+        $invalidTokenResponse = $this->from(route('password.reset', ['token' => 'invalid-token', 'email' => $user->email]))
+            ->post(route('password.update'), [
+                'token' => 'invalid-token',
+                'email' => $user->email,
+                'password' => 'New secure password 2026',
+                'password_confirmation' => 'New secure password 2026',
+            ])->assertRedirect()->assertSessionHasErrors('email');
+
+        $unknownUserResponse = $this->from(route('password.reset', ['token' => 'invalid-token', 'email' => 'unknown-reset@example.com']))
+            ->post(route('password.update'), [
+                'token' => 'invalid-token',
+                'email' => 'unknown-reset@example.com',
+                'password' => 'New secure password 2026',
+                'password_confirmation' => 'New secure password 2026',
+            ])->assertRedirect()->assertSessionHasErrors('email');
+
+        $this->assertSame(
+            $invalidTokenResponse->getSession()->get('errors')->first('email'),
+            $unknownUserResponse->getSession()->get('errors')->first('email'),
+        );
+
+        $this->from(route('password.reset', ['token' => 'invalid-token', 'email' => $user->email]))
+            ->post(route('password.update'), [
+                'token' => 'invalid-token',
+                'email' => $user->email,
+                'password' => 'short',
+                'password_confirmation' => 'different',
+            ])->assertRedirect()->assertSessionHasErrors(['password']);
+
+        $this->assertTrue(Hash::check('Old password 2026', $user->fresh()->password));
+    }
+
+    public function test_expired_password_reset_token_cannot_change_the_password(): void
+    {
+        Notification::fake();
+        $user = User::factory()->create(['username' => 'expired.reset', 'email' => 'expired-reset@example.com', 'password' => 'Old password 2026']);
+        $token = null;
+
+        $this->post(route('password.email'), ['email' => $user->email])->assertRedirect();
+        Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use (&$token): bool {
+            $token = $notification->token;
+
+            return true;
+        });
+
+        $this->travel(1441)->minutes();
+        $this->from(route('password.reset', ['token' => $token, 'email' => $user->email]))
+            ->post(route('password.update'), [
+                'token' => $token,
+                'email' => $user->email,
+                'password' => 'New secure password 2026',
+                'password_confirmation' => 'New secure password 2026',
+            ])->assertRedirect()->assertSessionHasErrors('email');
+
+        $this->assertTrue(Hash::check('Old password 2026', $user->fresh()->password));
     }
 
     public function test_staff_signup_creates_a_pending_staff_account(): void

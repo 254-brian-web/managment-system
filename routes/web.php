@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\RegisteredStaffController;
 use App\Http\Controllers\Admin\StaffApprovalController;
 use App\Http\Controllers\DashboardController;
@@ -29,6 +30,10 @@ Route::post('/verify/{token}', [PublicMemberVerificationController::class, 'subm
 Route::middleware('guest')->group(function (): void {
     Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
     Route::post('/login', [AuthenticatedSessionController::class, 'store'])->name('login.store');
+    Route::get('/forgot-password', [PasswordResetController::class, 'requestForm'])->name('password.request');
+    Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:5,1')->name('password.email');
+    Route::get('/reset-password/{token}', [PasswordResetController::class, 'resetForm'])->name('password.reset');
+    Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:10,1')->name('password.update');
     Route::get('/staff/register', [RegisteredStaffController::class, 'create'])->name('staff.register');
     Route::post('/staff/register', [RegisteredStaffController::class, 'store'])->name('staff.register.store');
 });
