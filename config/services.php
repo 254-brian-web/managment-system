@@ -44,8 +44,4 @@ return [
         ),
     ],
 
-    'member_quality' => [
-        'python' => env('MEMBER_QUALITY_PYTHON', PHP_OS_FAMILY === 'Windows' ? 'python' : 'python3'),
-    ],
-
 ];

@@ -26,7 +26,7 @@
 </div>
 
 <section class="panel">
-    <div class="panel-heading"><div><h2>Additional format checks (Python)</h2><p class="muted">Checks nonblank national IDs and mobile numbers against the existing registration formats.</p></div></div>
+    <div class="panel-heading"><div><h2>Additional format checks</h2><p class="muted">Checks nonblank national IDs and mobile numbers against the existing registration formats.</p></div></div>
     @if(! $qualityAnalysis['available'])
         <div class="alert alert-error" role="status">{{ $qualityAnalysis['message'] }}</div>
     @elseif($qualityAnalysis['findings'] === [])
