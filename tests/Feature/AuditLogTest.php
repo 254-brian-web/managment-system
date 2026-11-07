@@ -134,6 +134,7 @@ class AuditLogTest extends TestCase
             'full_name' => 'Audit Test Member',
             'national_id' => '99000001',
             'phone' => '0712345678',
+            'date_of_birth' => '1990-06-15',
             'joined_at' => '2026-09-01',
             'status' => 'active',
         ])->assertRedirect();

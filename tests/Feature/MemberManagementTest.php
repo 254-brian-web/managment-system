@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\AuditLog;
 use App\Models\Member;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -43,6 +44,141 @@ class MemberManagementTest extends TestCase
             ->assertSessionHasErrors(['national_id', 'phone']);
 
         $this->assertDatabaseCount('members', 0);
+    }
+
+    public function test_registration_accepts_a_member_who_is_exactly_18(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-07 12:00:00', config('app.timezone')));
+
+        try {
+            $staff = User::factory()->create();
+            $this->actingAs($staff)->post(route('members.store'), $this->validMember([
+                'date_of_birth' => '2008-11-07',
+            ]))->assertRedirect();
+
+            $member = Member::where('member_number', 'US-0001')->firstOrFail();
+            $this->assertSame('2008-11-07', $member->date_of_birth->format('Y-m-d'));
+        } finally {
+            $this->travelBack();
+        }
+    }
+
+    public function test_registration_accepts_a_member_turning_18_today_in_the_configured_timezone(): void
+    {
+        config(['app.timezone' => 'Pacific/Kiritimati']);
+        $this->travelTo(CarbonImmutable::parse('2026-11-06 12:30:00', 'UTC'));
+
+        try {
+            $staff = User::factory()->create();
+            $this->actingAs($staff)->post(route('members.store'), $this->validMember([
+                'date_of_birth' => '2008-11-07',
+            ]))->assertRedirect();
+
+            $member = Member::where('member_number', 'US-0001')->firstOrFail();
+            $this->assertSame('2008-11-07', $member->date_of_birth->format('Y-m-d'));
+        } finally {
+            $this->travelBack();
+        }
+    }
+
+    public function test_registration_rejects_a_17_year_old(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-07 12:00:00', config('app.timezone')));
+
+        try {
+            $staff = User::factory()->create();
+            $this->actingAs($staff)->from(route('members.create'))
+                ->post(route('members.store'), $this->validMember(['date_of_birth' => '2009-11-06']))
+                ->assertRedirect(route('members.create'))
+                ->assertSessionHasErrors('date_of_birth');
+
+            $this->assertDatabaseCount('members', 0);
+        } finally {
+            $this->travelBack();
+        }
+    }
+
+    public function test_registration_rejects_someone_turning_18_tomorrow(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-07 12:00:00', config('app.timezone')));
+
+        try {
+            $staff = User::factory()->create();
+            $this->actingAs($staff)->from(route('members.create'))
+                ->post(route('members.store'), $this->validMember(['date_of_birth' => '2008-11-08']))
+                ->assertRedirect(route('members.create'))
+                ->assertSessionHasErrors('date_of_birth');
+
+            $this->assertDatabaseCount('members', 0);
+        } finally {
+            $this->travelBack();
+        }
+    }
+
+    public function test_registration_rejects_invalid_and_future_birth_dates(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-07 12:00:00', config('app.timezone')));
+
+        try {
+            $staff = User::factory()->create();
+            foreach (['not-a-date', '2026-11-08', null] as $index => $dateOfBirth) {
+                $this->actingAs($staff)->from(route('members.create'))
+                    ->post(route('members.store'), $this->validMember([
+                        'member_number' => 'US-000'.($index + 1),
+                        'date_of_birth' => $dateOfBirth,
+                    ]))
+                    ->assertRedirect(route('members.create'))
+                    ->assertSessionHasErrors('date_of_birth');
+            }
+
+            $this->assertDatabaseCount('members', 0);
+        } finally {
+            $this->travelBack();
+        }
+    }
+
+    public function test_member_cannot_be_updated_to_a_date_of_birth_under_18(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-07 12:00:00', config('app.timezone')));
+
+        try {
+            $staff = User::factory()->create();
+            $member = $this->createMember();
+
+            $this->actingAs($staff)->from(route('members.edit', $member))
+                ->put(route('members.update', $member), $this->validMember([
+                    'member_number' => $member->member_number,
+                    'national_id' => $member->national_id,
+                    'date_of_birth' => '2009-11-06',
+                ]))
+                ->assertRedirect(route('members.edit', $member))
+                ->assertSessionHasErrors('date_of_birth');
+
+            $this->assertSame('1990-06-15', $member->fresh()->date_of_birth->format('Y-m-d'));
+        } finally {
+            $this->travelBack();
+        }
+    }
+
+    public function test_registration_and_edit_forms_limit_birth_date_to_the_18th_birthday_cutoff(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-07 12:00:00', config('app.timezone')));
+
+        try {
+            $staff = User::factory()->create();
+            $member = $this->createMember();
+
+            $this->actingAs($staff)->get(route('members.create'))
+                ->assertOk()
+                ->assertSee('max="2008-11-07"', false)
+                ->assertSee('name="date_of_birth" type="date"', false);
+            $this->actingAs($staff)->get(route('members.edit', $member))
+                ->assertOk()
+                ->assertSee('max="2008-11-07"', false)
+                ->assertSee('name="date_of_birth" type="date"', false);
+        } finally {
+            $this->travelBack();
+        }
     }
 
     public function test_duplicate_member_number_is_rejected(): void
