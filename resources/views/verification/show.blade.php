@@ -26,6 +26,10 @@
         .result h2 { margin: 0 0 12px; font-size: 17px; }
         .result p { margin: 7px 0; font-size: 14px; }
         .result strong { color: #1f2933; }
+        .status-badge { display: inline-block; padding: 5px 10px; border: 1px solid transparent; border-radius: 999px; font-size: 13px; font-weight: 750; }
+        .status-active { color: #11623b; border-color: #9ed0b2; background: #e6f4eb; }
+        .status-inactive { color: #604500; border-color: #d8b84f; background: #fff0b8; }
+        .status-unavailable { color: #475467; border-color: #c9d4cc; background: #f2f4f2; }
         @media (max-width: 480px) { body { padding: 14px; } main { padding: 23px 19px; } }
     </style>
 </head>
@@ -36,9 +40,10 @@
             <h1>Membership verified</h1>
             <p class="intro">The details match this membership record.</p>
             <section class="result" role="status" aria-label="Membership verification result">
-                <h2>Membership status: {{ $membershipStatus === 'unavailable' ? 'Unavailable' : ucfirst($membershipStatus) }}</h2>
+                <h2>Membership status: <span class="status-badge status-{{ $membershipStatus }}">{{ $membershipStatus === 'unavailable' ? 'Unavailable' : ucfirst($membershipStatus) }}</span></h2>
                 <p>Member name: <strong>{{ $memberName }}</strong></p>
                 <p>Member number: <strong>{{ $memberNumber }}</strong></p>
+                <p>Membership date: <strong>{{ $membershipDate ?? 'Unavailable' }}</strong></p>
             </section>
         @else
             <h1>Verify membership</h1>

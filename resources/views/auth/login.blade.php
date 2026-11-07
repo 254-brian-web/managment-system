@@ -41,6 +41,7 @@
                 <button class="button button-primary button-full" type="submit">Sign in</button>
             </form>
             <p class="auth-footnote"><a href="{{ route('password.request') }}">Forgot Password?</a></p>
+            <p class="auth-footnote"><a href="{{ route('membership.scanner') }}">Check Membership Status</a></p>
             <p class="auth-footnote">Need a staff account? <a href="{{ route('staff.register') }}">Register as staff</a></p>
         </section>
         <p class="auth-privacy">Member information is available only to approved SACCO staff.</p>

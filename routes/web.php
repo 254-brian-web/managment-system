@@ -1,6 +1,10 @@
+
 <?php
 
+use App\Http\Controllers\PublicMemberStatusScannerController;
+use App\Http\Controllers\PublicMemberStatusFormController;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Admin\AccountSettingsController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\RegisteredStaffController;
@@ -18,10 +22,20 @@ use Illuminate\Support\Facades\Auth;
 
 Route::redirect('/', '/login');
 
+Route::get('/membership-status', PublicMemberStatusScannerController::class)
+    ->name('membership.scanner');
+Route::get('/membership-status/verify', [PublicMemberStatusFormController::class, 'show'])
+    ->middleware('throttle:10,1')
+    ->name('membership.status.form');
+Route::post('/membership-status/verify', [PublicMemberStatusFormController::class, 'submit'])
+    ->middleware('throttle:5,1')
+    ->name('membership.status.submit');
+
 Route::get('/verify/{token}', [PublicMemberVerificationController::class, 'show'])
     ->where('token', '[a-f0-9]{64}')
     ->middleware('throttle:10,1')
     ->name('verification.show');
+
 Route::post('/verify/{token}', [PublicMemberVerificationController::class, 'submit'])
     ->where('token', '[a-f0-9]{64}')
     ->middleware('throttle:5,1')
@@ -49,6 +63,9 @@ Route::get('/session/status', fn () => response()->json(['authenticated' => Auth
     ->name('session.status');
 
 Route::middleware(['session.timeout', 'auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function (): void {
+    Route::get('/account/settings', [AccountSettingsController::class, 'show'])->name('account.settings');
+    Route::put('/account/settings/email', [AccountSettingsController::class, 'updateEmail'])->name('account.settings.email');
+    Route::put('/account/settings/password', [AccountSettingsController::class, 'updatePassword'])->name('account.settings.password');
     Route::get('/staff', [StaffApprovalController::class, 'index'])->name('staff.index');
     Route::post('/staff/{userId}/approve', [StaffApprovalController::class, 'approve'])->name('staff.approve');
     Route::get('/staff/{userId}', [StaffApprovalController::class, 'show'])->name('staff.show');

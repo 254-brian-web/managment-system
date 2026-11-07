@@ -25,6 +25,118 @@ document.addEventListener('keydown', (event) => {
 
 document.querySelector('[data-print-card]')?.addEventListener('click', () => window.print());
 
+const qrScanner = document.querySelector('[data-member-qr-scanner]');
+if (qrScanner) {
+    const video = qrScanner.querySelector('[data-qr-video]');
+    const status = qrScanner.querySelector('[data-qr-status]');
+    const startButton = qrScanner.querySelector('[data-qr-start]');
+    const stopButton = qrScanner.querySelector('[data-qr-stop]');
+    const manualForm = qrScanner.querySelector('[data-qr-manual-form]');
+    const manualInput = qrScanner.querySelector('[name="verification_code"]');
+    const errorMessage = qrScanner.querySelector('[data-qr-error]');
+    let cameraStream = null;
+    let scanFrame = null;
+    let detector = null;
+    let detectionInProgress = false;
+
+    function stopCamera() {
+        if (scanFrame !== null) window.cancelAnimationFrame(scanFrame);
+        scanFrame = null;
+        cameraStream?.getTracks().forEach((track) => track.stop());
+        cameraStream = null;
+        video.srcObject = null;
+        video.hidden = true;
+        startButton.hidden = false;
+        stopButton.hidden = true;
+    }
+
+    function openVerification(value) {
+        const input = String(value || '').trim();
+        let token = null;
+        if (/^[a-f0-9]{64}$/.test(input)) {
+            token = input;
+        } else {
+            try {
+                const qrUrl = new URL(input);
+                const match = qrUrl.pathname.match(/(?:^|\/)verify\/([a-f0-9]{64})\/?$/);
+                if (['http:', 'https:'].includes(qrUrl.protocol) && !qrUrl.username && !qrUrl.password && !qrUrl.search && !qrUrl.hash) {
+                    token = match?.[1] || null;
+                }
+            } catch (_) {
+                token = null;
+            }
+        }
+        if (!token) {
+            errorMessage.textContent = 'That is not a valid Unity SACCO verification code or QR link.';
+            errorMessage.hidden = false;
+            return false;
+        }
+        stopCamera();
+        window.location.assign(`${qrScanner.dataset.verificationBase}/${token}`);
+        return true;
+    }
+
+    async function detectFrame() {
+        if (!cameraStream) return;
+        if (!detectionInProgress && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+            detectionInProgress = true;
+            try {
+                const codes = await detector.detect(video);
+                if (codes.length > 0 && openVerification(codes[0].rawValue)) return;
+            } catch (_) {
+                stopCamera();
+                status.textContent = 'Scanning failed. You can try the camera again or enter the verification code below.';
+                return;
+            } finally {
+                detectionInProgress = false;
+            }
+        }
+        scanFrame = window.requestAnimationFrame(detectFrame);
+    }
+
+    startButton.addEventListener('click', async () => {
+        errorMessage.hidden = true;
+        if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+            status.textContent = 'Camera access requires a supported browser and a secure HTTPS connection. Enter the code or QR link below instead.';
+            return;
+        }
+        if (!('BarcodeDetector' in window)) {
+            status.textContent = 'This browser does not support QR camera scanning. Enter the code or QR link below instead.';
+            return;
+        }
+        try {
+            detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+            cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+            video.srcObject = cameraStream;
+            video.hidden = false;
+            await video.play();
+            startButton.hidden = true;
+            stopButton.hidden = false;
+            status.textContent = 'Point your camera at the membership QR code.';
+            scanFrame = window.requestAnimationFrame(detectFrame);
+        } catch (error) {
+            stopCamera();
+            if (error.name === 'NotAllowedError' || error.name === 'SecurityError') {
+                status.textContent = 'Camera permission was denied. Allow camera access in your browser settings, or enter the code below.';
+            } else if (error.name === 'NotFoundError' || error.name === 'OverconstrainedError') {
+                status.textContent = 'No suitable camera is available. Enter the code or QR link below.';
+            } else {
+                status.textContent = 'The camera could not start. Check browser permissions and try again, or enter the code below.';
+            }
+        }
+    });
+
+    stopButton.addEventListener('click', () => {
+        stopCamera();
+        status.textContent = 'Camera stopped. You can start it again or enter the code below.';
+    });
+    manualForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        openVerification(manualInput.value);
+    });
+    window.addEventListener('pagehide', stopCamera, { once: true });
+}
+
 const passwordField = document.querySelector('[data-password-strength]');
 const strengthLabel = document.querySelector('[data-strength-label]');
 const strengthMeter = document.querySelector('[data-strength-meter]');

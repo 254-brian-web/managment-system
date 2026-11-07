@@ -30,6 +30,7 @@
             @if(auth()->user()->isAdministrator())
                 <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">D</span>Duplicate Review</span>
                 <a class="nav-link {{ request()->routeIs('admin.staff.*') ? 'is-active' : '' }}" href="{{ route('admin.staff.index') }}"><span class="nav-icon">S</span>Staff Management</a>
+                <a class="nav-link {{ request()->routeIs('admin.account.settings*') ? 'is-active' : '' }}" href="{{ route('admin.account.settings') }}"><span class="nav-icon">A</span>Account Settings</a>
             @endif
             <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">R</span>Reports</span>
         </nav>

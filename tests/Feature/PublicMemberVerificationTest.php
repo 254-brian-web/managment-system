@@ -42,6 +42,110 @@ class PublicMemberVerificationTest extends TestCase
             ->assertDontSee('Membership status:');
     }
 
+    public function test_login_page_links_to_a_public_membership_scanner(): void
+    {
+        $this->get(route('login'))
+            ->assertOk()
+            ->assertSee('Check Membership Status')
+            ->assertSee(route('membership.scanner'));
+    }
+
+    public function test_membership_status_page_is_public_and_displays_a_qr_code_and_direct_link(): void
+    {
+        $response = $this->get(route('membership.scanner'))
+            ->assertOk()
+            ->assertSee('Check Membership Status')
+            ->assertSee('data:image/svg+xml;base64,')
+            ->assertSee(route('membership.status.form'))
+            ->assertHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+
+        preg_match('/data:image\/svg\+xml;base64,([A-Za-z0-9+\/=]+)/', $response->getContent(), $matches);
+        $this->assertNotEmpty($matches[1] ?? null, 'The page should contain an inline SVG QR image.');
+        $svg = base64_decode($matches[1], true);
+        $this->assertNotFalse($svg);
+        $this->assertStringContainsString('<svg', $svg);
+        $this->assertStringNotContainsString('UNITY_SACCO_MEMBER_V1:', $svg);
+
+        $this->get(route('login'))
+            ->assertHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    }
+
+    public function test_public_status_form_does_not_show_member_data_before_verification(): void
+    {
+        [$member] = $this->memberWithoutQr();
+
+        $this->get(route('membership.status.form'))
+            ->assertOk()
+            ->assertSee('Member number')
+            ->assertSee('National ID')
+            ->assertDontSee($member->full_name)
+            ->assertDontSee($member->member_number)
+            ->assertDontSee($member->national_id)
+            ->assertDontSee('Membership status:');
+    }
+
+    public function test_public_status_form_shows_minimal_details_only_after_both_credentials_match(): void
+    {
+        [$member] = $this->memberWithoutQr();
+
+        $response = $this->post(route('membership.status.submit'), [
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+        ])->assertOk()
+            ->assertSee('Membership verified')
+            ->assertSee('Membership status: <span class="public-status-badge status-active">Active</span>', false)
+            ->assertSee('Full name: <strong>'.$member->full_name.'</strong>', false)
+            ->assertSee('Member number: <strong>'.$member->member_number.'</strong>', false)
+            ->assertSee('Membership date: <strong>'.$member->joined_at->format('d M Y').'</strong>', false)
+            ->assertHeader('Referrer-Policy', 'no-referrer');
+
+        foreach ([$member->national_id, $member->phone, $member->email] as $privateValue) {
+            $response->assertDontSee($privateValue);
+        }
+        $response->assertDontSee('Registered by')->assertDontSee('Record created')->assertDontSee('Last updated');
+    }
+
+    public function test_public_status_form_shows_current_inactive_status_after_matching_credentials(): void
+    {
+        [$member] = $this->memberWithoutQr();
+        $member->update(['status' => 'inactive']);
+
+        $this->post(route('membership.status.submit'), [
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+        ])->assertOk()
+            ->assertSee('Membership status: <span class="public-status-badge status-inactive">Inactive</span>', false)
+            ->assertDontSee($member->national_id);
+    }
+
+    public function test_public_status_form_rejects_mismatched_or_unknown_credentials_without_member_data(): void
+    {
+        [$member] = $this->memberWithoutQr();
+
+        foreach ([
+            ['member_number' => $member->member_number, 'national_id' => '87654321'],
+            ['member_number' => 'US-UNKNOWN', 'national_id' => $member->national_id],
+        ] as $details) {
+            $this->post(route('membership.status.submit'), $details)
+                ->assertOk()
+                ->assertSee('We could not verify these details. Check them and try again.')
+                ->assertDontSee($member->full_name)
+                ->assertDontSee($member->member_number)
+                ->assertDontSee('Membership status:');
+        }
+    }
+
+    public function test_public_status_form_validates_required_fields_and_national_id_format(): void
+    {
+        $this->post(route('membership.status.submit'), [
+            'member_number' => '',
+            'national_id' => '123456789',
+        ])->assertStatus(422)
+            ->assertSee('Enter your member number.')
+            ->assertSee('Enter a 7 or 8 digit national ID.')
+            ->assertDontSee('Membership status:');
+    }
+
     public function test_matching_details_verify_the_member_and_show_only_minimal_result(): void
     {
         [$member, $token] = $this->memberWithQr();
@@ -50,14 +154,16 @@ class PublicMemberVerificationTest extends TestCase
             'member_number' => '  '.$member->member_number." \t",
             'national_id' => '  '.$member->national_id.' ',
         ])->assertOk()->assertSee('Membership verified')
-            ->assertSee('Membership status: Active')
+            ->assertSee('Membership status: <span class="status-badge status-active">Active</span>', false)
             ->assertSee('Member name: <strong>'.$member->full_name.'</strong>', false)
-            ->assertSee('Member number: <strong>'.$member->member_number.'</strong>', false);
+            ->assertSee('Member number: <strong>'.$member->member_number.'</strong>', false)
+            ->assertSee('Membership date: <strong>'.$member->joined_at->format('d M Y').'</strong>', false);
 
         foreach ([$member->national_id, $member->phone, $member->email, $token] as $privateValue) {
             $response->assertDontSee($privateValue);
         }
-        $response->assertDontSee('Check status')->assertDontSee('member_id')->assertDontSee('token_hash');
+        $response->assertDontSee('Check status')->assertDontSee('member_id')->assertDontSee('token_hash')
+            ->assertDontSee('Registered by')->assertDontSee('Record created')->assertDontSee('Last updated');
     }
 
     public function test_invalid_token_shows_generic_invalid_result_without_membership_status(): void
@@ -116,7 +222,7 @@ class PublicMemberVerificationTest extends TestCase
             'national_id' => $member->national_id,
         ])
             ->assertOk()->assertSee('Membership verified')
-            ->assertSee('Membership status: Inactive')
+            ->assertSee('Membership status: <span class="status-badge status-inactive">Inactive</span>', false)
             ->assertDontSee($member->national_id);
     }
 
@@ -193,5 +299,20 @@ class PublicMemberVerificationTest extends TestCase
         $token = hash_hmac('sha256', 'unity-sacco-member:'.$member->id, str_repeat('k', 32));
 
         return [$member, $token];
+    }
+
+    private function memberWithoutQr(): array
+    {
+        $member = Member::create([
+            'member_number' => 'US-PUBLIC-STATUS-01',
+            'full_name' => 'Public Status Member',
+            'national_id' => '23456789',
+            'phone' => '0712345678',
+            'email' => 'status.member@example.test',
+            'joined_at' => now()->subMonth()->toDateString(),
+            'status' => 'active',
+        ]);
+
+        return [$member];
     }
 }

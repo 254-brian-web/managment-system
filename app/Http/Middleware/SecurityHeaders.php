@@ -11,7 +11,13 @@ class SecurityHeaders
     public function handle(Request $request, Closure $next): Response
     {
         $response = $next($request);
-        $sensitiveQrResponse = $request->routeIs('verification.show', 'verification.submit', 'members.qr.show');
+        $sensitiveQrResponse = $request->routeIs(
+            'verification.show',
+            'verification.submit',
+            'membership.status.form',
+            'membership.status.submit',
+            'members.qr.show'
+        );
         $response->headers->set('X-Content-Type-Options', 'nosniff');
         $response->headers->set('X-Frame-Options', 'DENY');
         $response->headers->set('Referrer-Policy', $sensitiveQrResponse ? 'no-referrer' : 'strict-origin-when-cross-origin');

@@ -63,6 +63,7 @@ class PublicMemberVerificationController extends Controller
             'memberName' => $member->full_name,
             'memberNumber' => $member->member_number,
             'membershipStatus' => $status,
+            'membershipDate' => $member->joined_at?->format('d M Y'),
         ]);
     }
 

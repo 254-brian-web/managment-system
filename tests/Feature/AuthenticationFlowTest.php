@@ -240,9 +240,10 @@ class AuthenticationFlowTest extends TestCase
             'phone' => '0712345678',
             'password' => 'A secure password 2026',
             'password_confirmation' => 'A secure password 2026',
-        ])->assertRedirect('/login');
+        ])->assertRedirect('/login')->assertSessionHas('status', 'Your request was submitted. An administrator must approve your account before you can access member records.');
 
         $user = User::where('email', 'achieng@example.com')->firstOrFail();
+        $this->assertNotNull($user->id);
         $this->assertSame('staff', $user->role);
         $this->assertSame('pending', $user->status);
         $this->assertTrue(Hash::check('A secure password 2026', $user->password));
