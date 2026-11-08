@@ -40,6 +40,10 @@ class PublicMemberStatusFormController extends Controller
             return $this->page(['result' => 'failure']);
         }
 
+        if (! $member->qrCodes()->whereNull('revoked_at')->exists()) {
+            return $this->page(['result' => 'failure']);
+        }
+
         $status = in_array($member->status, ['active', 'inactive'], true)
             ? $member->status
             : 'unavailable';

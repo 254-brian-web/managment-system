@@ -86,7 +86,7 @@ class PublicMemberVerificationTest extends TestCase
 
     public function test_public_status_form_shows_minimal_details_only_after_both_credentials_match(): void
     {
-        [$member] = $this->memberWithoutQr();
+        [$member] = $this->memberWithQr();
 
         $response = $this->post(route('membership.status.submit'), [
             'member_number' => $member->member_number,
@@ -107,7 +107,7 @@ class PublicMemberVerificationTest extends TestCase
 
     public function test_public_status_form_shows_current_inactive_status_after_matching_credentials(): void
     {
-        [$member] = $this->memberWithoutQr();
+        [$member] = $this->memberWithQr();
         $member->update(['status' => 'inactive']);
 
         $this->post(route('membership.status.submit'), [
@@ -120,7 +120,7 @@ class PublicMemberVerificationTest extends TestCase
 
     public function test_public_status_form_rejects_mismatched_or_unknown_credentials_without_member_data(): void
     {
-        [$member] = $this->memberWithoutQr();
+        [$member] = $this->memberWithQr();
 
         foreach ([
             ['member_number' => $member->member_number, 'national_id' => '87654321'],
@@ -133,6 +133,64 @@ class PublicMemberVerificationTest extends TestCase
                 ->assertDontSee($member->member_number)
                 ->assertDontSee('Membership status:');
         }
+    }
+
+    public function test_public_status_form_rejects_credentials_when_qr_code_is_revoked(): void
+    {
+        [$member] = $this->memberWithQr();
+        $member->qrCode()->update(['revoked_at' => now()]);
+
+        $this->post(route('membership.status.submit'), [
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+        ])->assertOk()
+            ->assertSee('We could not verify these details. Check them and try again.')
+            ->assertDontSee($member->full_name)
+            ->assertDontSee($member->member_number)
+            ->assertDontSee($member->national_id)
+            ->assertDontSee('Membership status:');
+    }
+
+    public function test_public_status_form_rejects_credentials_when_all_qr_history_is_revoked(): void
+    {
+        [$member] = $this->memberWithQr();
+        $service = app(QrCodeService::class);
+
+        $member->qrCode()->update(['revoked_at' => now()]);
+        $replacement = $service->replaceRevokedFor($member);
+        $replacement->update(['revoked_at' => now()]);
+
+        $this->post(route('membership.status.submit'), [
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+        ])->assertOk()
+            ->assertSee('We could not verify these details. Check them and try again.')
+            ->assertDontSee($member->full_name)
+            ->assertDontSee($member->member_number)
+            ->assertDontSee($member->national_id)
+            ->assertDontSee('Membership status:');
+    }
+
+    public function test_public_status_form_allows_verification_after_active_qr_replacement(): void
+    {
+        [$member] = $this->memberWithQr();
+        $service = app(QrCodeService::class);
+
+        $oldQr = $member->qrCode()->firstOrFail();
+        $oldQr->update(['revoked_at' => now()]);
+        $replacement = $service->replaceRevokedFor($member);
+
+        $this->post(route('membership.status.submit'), [
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+        ])->assertOk()
+            ->assertSee('Membership verified')
+            ->assertSee('Membership status: <span class="public-status-badge status-active">Active</span>', false)
+            ->assertSee('Full name: <strong>'.$member->full_name.'</strong>', false);
+
+        $this->assertNotNull($oldQr->fresh()->revoked_at);
+        $this->assertNull($replacement->fresh()->revoked_at);
+        $this->assertSame(1, $member->qrCodes()->whereNull('revoked_at')->count());
     }
 
     public function test_public_status_form_validates_required_fields_and_national_id_format(): void
