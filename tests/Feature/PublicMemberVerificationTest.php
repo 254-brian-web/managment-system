@@ -169,6 +169,16 @@ class PublicMemberVerificationTest extends TestCase
     public function test_invalid_token_shows_generic_invalid_result_without_membership_status(): void
     {
         [$member] = $this->memberWithQr();
+        $invalidToken = str_repeat('a', 64);
+
+        $this->get(route('verification.show', ['token' => $invalidToken]))
+            ->assertOk()
+            ->assertSee('We could not verify these details. Check them and try again.')
+            ->assertDontSee($member->full_name)
+            ->assertDontSee($member->member_number)
+            ->assertDontSee($member->national_id)
+            ->assertDontSee('Membership status:');
+
         $response = $this->post(route('verification.submit', ['token' => str_repeat('a', 64)]), [
             'member_number' => $member->member_number,
             'national_id' => $member->national_id,
@@ -197,7 +207,7 @@ class PublicMemberVerificationTest extends TestCase
             ->assertDontSee('Membership status:');
     }
 
-    public function test_revoked_token_is_invalid(): void
+    public function test_revoked_token_shows_revocation_notice_without_member_details_or_status(): void
     {
         [$member, $token] = $this->memberWithQr();
         $member->qrCode()->update(['revoked_at' => now()]);
@@ -207,8 +217,10 @@ class PublicMemberVerificationTest extends TestCase
             'national_id' => $member->national_id,
         ])
             ->assertOk()
-            ->assertSee('We could not verify these details. Check them and try again.')
+            ->assertSee('This QR code has been revoked and is no longer valid.')
             ->assertDontSee($member->full_name)
+            ->assertDontSee($member->member_number)
+            ->assertDontSee($member->national_id)
             ->assertDontSee('Membership status:');
     }
 

@@ -43,12 +43,22 @@ class MemberQrRevocationTest extends TestCase
         $this->assertSame(1, AuditLog::where('action', 'member.qr_revoked')->count());
         $this->assertNull(AuditLog::where('action', 'member.qr_revoked')->firstOrFail()->details);
 
+        $this->get(route('verification.show', ['token' => $token]))
+            ->assertOk()
+            ->assertSee('This QR code has been revoked and is no longer valid.')
+            ->assertDontSee($member->full_name)
+            ->assertDontSee($member->member_number)
+            ->assertDontSee($member->national_id)
+            ->assertDontSee('Membership status:');
+
         $this->post(route('verification.submit', ['token' => $token]), [
             'member_number' => $member->member_number,
             'national_id' => $member->national_id,
         ])->assertOk()
-            ->assertSee('We could not verify these details. Check them and try again.')
+            ->assertSee('This QR code has been revoked and is no longer valid.')
             ->assertDontSee($member->full_name)
+            ->assertDontSee($member->member_number)
+            ->assertDontSee($member->national_id)
             ->assertDontSee('Membership status:');
     }
 

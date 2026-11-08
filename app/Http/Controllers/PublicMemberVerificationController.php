@@ -11,6 +11,18 @@ class PublicMemberVerificationController extends Controller
 {
     public function show(string $token): Response
     {
+        $qrCode = QrCode::query()
+            ->where('token_hash', hash('sha256', $token))
+            ->first();
+
+        if (! $qrCode) {
+            return $this->page(['result' => 'failure']);
+        }
+
+        if ($qrCode->revoked_at) {
+            return $this->page(['result' => 'revoked']);
+        }
+
         return $this->page(['result' => null]);
     }
 
@@ -31,12 +43,18 @@ class PublicMemberVerificationController extends Controller
         $data = $validator->validated();
 
         $qrCode = QrCode::query()
-            ->with('member')
             ->where('token_hash', hash('sha256', $token))
-            ->whereNull('revoked_at')
             ->first();
-        $member = $qrCode?->member;
 
+        if (! $qrCode) {
+            return $this->page(['result' => 'failure']);
+        }
+
+        if ($qrCode->revoked_at) {
+            return $this->page(['result' => 'revoked']);
+        }
+
+        $member = $qrCode->member;
         if (! $member) {
             return $this->page(['result' => 'failure']);
         }

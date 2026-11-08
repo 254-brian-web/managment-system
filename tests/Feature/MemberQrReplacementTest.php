@@ -58,16 +58,30 @@ class MemberQrReplacementTest extends TestCase
         $this->assertSame(64, strlen($newToken));
         $this->assertSame(hash('sha256', $newToken), $newQr->token_hash);
 
+        $this->get(route('verification.show', ['token' => $newToken]))
+            ->assertOk()
+            ->assertSee('Verify membership')
+            ->assertDontSee($member->full_name)
+            ->assertDontSee('Membership status:');
         $this->post(route('verification.submit', ['token' => $newToken]), [
             'member_number' => $member->member_number,
             'national_id' => $member->national_id,
         ])->assertOk()->assertSee('Membership status:')->assertSee($member->full_name);
 
+        $this->get(route('verification.show', ['token' => $oldToken]))
+            ->assertOk()
+            ->assertSee('This QR code has been revoked and is no longer valid.')
+            ->assertDontSee($member->full_name)
+            ->assertDontSee($member->member_number)
+            ->assertDontSee('Membership status:');
         $this->post(route('verification.submit', ['token' => $oldToken]), [
             'member_number' => $member->member_number,
             'national_id' => $member->national_id,
-        ])->assertOk()->assertSee('We could not verify these details. Check them and try again.')
-            ->assertDontSee($member->full_name);
+        ])->assertOk()
+            ->assertSee('This QR code has been revoked and is no longer valid.')
+            ->assertDontSee($member->full_name)
+            ->assertDontSee($member->member_number)
+            ->assertDontSee('Membership status:');
     }
 
     public function test_repeated_replacement_request_does_not_create_a_second_active_qr_or_audit_event(): void

@@ -49,7 +49,9 @@
             <h1>Verify membership</h1>
             <p class="intro">Enter the member number and national ID associated with this membership QR code.</p>
 
-            @if(($result ?? null) === 'failure')
+            @if(($result ?? null) === 'revoked')
+                <p class="notice" role="alert">This QR code has been revoked and is no longer valid.</p>
+            @elseif(($result ?? null) === 'failure')
                 <p class="notice" role="alert">We could not verify these details. Check them and try again.</p>
             @endif
 
