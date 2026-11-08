@@ -167,7 +167,39 @@ class MemberPhaseThreeTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'member.document_deleted', 'record_id' => $member->id]);
     }
 
-    public function test_document_delete_reports_and_logs_private_file_cleanup_failure(): void
+    public function test_pending_staff_cannot_delete_member_documents(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $member = $this->createMember();
+        $this->actingAs($staff)->post(route('members.documents.store', $member), [
+            'document' => UploadedFile::fake()->create('identity.pdf', 20, 'application/pdf'),
+        ])->assertRedirect();
+        $document = $member->documents()->firstOrFail();
+        $pending = User::factory()->create(['status' => 'pending', 'approved_at' => null]);
+
+        $this->actingAs($pending)->delete(route('members.documents.destroy', [$member, $document]))->assertForbidden();
+        Storage::disk('local')->assertExists($document->storage_path);
+        $this->assertDatabaseHas('documents', ['id' => $document->id]);
+    }
+
+    public function test_guest_cannot_delete_member_documents(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $member = $this->createMember();
+        $this->actingAs($staff)->post(route('members.documents.store', $member), [
+            'document' => UploadedFile::fake()->create('identity.pdf', 20, 'application/pdf'),
+        ])->assertRedirect();
+        $document = $member->documents()->firstOrFail();
+
+        auth()->logout();
+        $this->delete(route('members.documents.destroy', [$member, $document]))->assertRedirect();
+        Storage::disk('local')->assertExists($document->storage_path);
+        $this->assertDatabaseHas('documents', ['id' => $document->id]);
+    }
+
+    public function test_document_delete_keeps_record_when_file_cannot_be_quarantined(): void
     {
         Storage::fake('local');
         $admin = User::factory()->create(['role' => 'admin']);
@@ -179,21 +211,74 @@ class MemberPhaseThreeTest extends TestCase
 
         $failedDisk = \Mockery::mock();
         $failedDisk->shouldReceive('exists')->once()->with($document->storage_path)->andReturnTrue();
-        $failedDisk->shouldReceive('delete')->once()->with($document->storage_path)->andReturnFalse();
-        Storage::shouldReceive('disk')->twice()->with('local')->andReturn($failedDisk);
+        $failedDisk->shouldReceive('move')->once()->with(
+            $document->storage_path,
+            \Mockery::on(fn (string $path): bool => str_starts_with($path, 'members/'.$member->id.'/documents/.') && str_ends_with($path, '.delete-quarantine')),
+        )->andReturnFalse();
+        $failedDisk->shouldReceive('exists')->twice()->with(\Mockery::type('string'))->andReturnFalse();
+        $failedDisk->shouldReceive('exists')->once()->with($document->storage_path)->andReturnTrue();
+        Storage::shouldReceive('disk')->once()->with('local')->andReturn($failedDisk);
         Log::shouldReceive('error')->once()->with(
-            'A deleted member document could not be removed from private storage.',
-            ['member_id' => $member->id, 'document_id' => $document->id],
+            'A member document quarantine operation failed.',
+            \Mockery::on(fn (array $context): bool => $context['member_id'] === $member->id &&
+                $context['document_id'] === $document->id &&
+                $context['reason'] === 'The storage disk refused to quarantine the file.'),
         );
 
         $this->from(route('members.show', $member))
             ->delete(route('members.documents.destroy', [$member, $document]))
             ->assertRedirect(route('members.show', $member))
-            ->assertSessionHas('error', 'The document record was removed, but its private file could not be deleted. Contact an administrator.')
+            ->assertSessionHas('error', 'The document file could not be safely prepared for deletion. Its record was retained. Please try again or contact an administrator.')
             ->assertSessionMissing('status')
             ->assertDontSee('identity.pdf');
 
+        $this->assertDatabaseHas('documents', ['id' => $document->id]);
+    }
+
+    public function test_document_file_is_restored_when_database_deletion_fails(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $member = $this->createMember();
+        $this->actingAs($staff)->post(route('members.documents.store', $member), [
+            'document' => UploadedFile::fake()->create('identity.pdf', 20, 'application/pdf'),
+        ])->assertRedirect();
+        $document = $member->documents()->firstOrFail();
+        $originalPath = $document->storage_path;
+
+        $this->mock(AuditLogger::class)
+            ->shouldReceive('record')
+            ->once()
+            ->andThrow(new \RuntimeException('Audit storage failed.'));
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->actingAs($staff)->delete(route('members.documents.destroy', [$member, $document]));
+            $this->fail('The database transaction exception should be propagated.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Audit storage failed.', $exception->getMessage());
+        }
+
+        $this->assertDatabaseHas('documents', ['id' => $document->id, 'storage_path' => $originalPath]);
+        Storage::disk('local')->assertExists($originalPath);
+        $this->assertSame([$originalPath], Storage::disk('local')->allFiles('members/'.$member->id.'/documents'));
+    }
+
+    public function test_missing_document_file_can_be_deleted_without_deleting_another_member_record(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $member = $this->createMember();
+        $otherMember = $this->createMember(['member_number' => 'US-0002', 'national_id' => '87654321']);
+        $this->actingAs($staff)->post(route('members.documents.store', $member), [
+            'document' => UploadedFile::fake()->create('identity.pdf', 20, 'application/pdf'),
+        ])->assertRedirect();
+        $document = $member->documents()->firstOrFail();
+        Storage::disk('local')->delete($document->storage_path);
+
+        $this->actingAs($staff)->delete(route('members.documents.destroy', [$member, $document]))->assertRedirect();
         $this->assertDatabaseMissing('documents', ['id' => $document->id]);
+        $this->assertDatabaseHas('members', ['id' => $otherMember->id]);
     }
 
     public function test_document_upload_compensates_if_database_audit_write_fails(): void
