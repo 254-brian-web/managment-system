@@ -281,6 +281,17 @@ h2 { margin-bottom: 3px; font-size: 16px; line-height: 1.4; }
     .documents-table .document-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; white-space: normal; }
     .documents-table .document-actions::before { flex-basis: 100%; }
     .documents-table .inline-form { margin-left: 0; }
+    .public-card-actions { display: grid; grid-template-columns: 1fr; }
+    .public-card-actions .button { width: 100%; }
+    .membership-card-print { grid-template-columns: minmax(0, 1fr) minmax(86px, 29%); gap: 9px; padding: 14px; border-radius: 14px; }
+    .membership-card-brand { gap: 6px; font-size: 9px; letter-spacing: .1em; }
+    .membership-card-mark { width: 25px; height: 25px; font-size: 14px; }
+    .membership-card-copy { padding-top: 23px; }
+    .membership-card-copy h2 { margin-bottom: 8px; font-size: clamp(13px, 5vw, 20px); }
+    .membership-card-copy p { gap: 2px; margin-top: 7px; }
+    .membership-card-copy p > span { font-size: 8px; }
+    .membership-card-copy p > strong { font-size: clamp(11px, 3.4vw, 16px); }
+    .membership-card-qr { padding: 3px; }
     .confirm-import { align-items: flex-start; flex-direction: column; }
     .import-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -290,6 +301,7 @@ h2 { margin-bottom: 3px; font-size: 16px; line-height: 1.4; }
 
 .membership-card-link { margin-top: 13px; }
 .membership-card-page { display: grid; justify-items: center; padding: 20px 0; }
+.public-card-shell { width: min(100%, 960px); margin: 0 auto; padding: 24px 18px; }
 .membership-card-print { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 27%); align-items: center; gap: 24px; width: min(100%, 856px); aspect-ratio: 856 / 540; overflow: hidden; padding: clamp(24px, 6%, 54px); border-radius: 28px; color: #fff; background: linear-gradient(130deg, #176b45, #104b33); box-shadow: 0 16px 36px #163b2426; }
 .membership-card-print::after { position: absolute; top: -90px; right: -70px; width: 300px; height: 300px; border-radius: 50%; background: #ffffff0e; content: ""; }
 .membership-card-brand { position: absolute; top: 9%; left: 7%; z-index: 1; display: flex; align-items: center; gap: 12px; font-size: clamp(12px, 2vw, 18px); font-weight: 750; letter-spacing: .16em; }
@@ -348,6 +360,7 @@ h2 { margin-bottom: 3px; font-size: 16px; line-height: 1.4; }
 .document-upload .field, .document-upload input[type="file"] { min-width: 0; }
 .document-upload button { grid-column: 1 / -1; justify-self: end; }
 .document-actions { min-width: 150px; white-space: nowrap; }
+.public-card-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 .document-upload input[type="file"], .import-upload input[type="file"] { width: 100%; min-height: 44px; padding: 8px; border: 1px dashed #aac9b7; border-radius: 6px; color: var(--muted); background: #fbfdfb; }
 .inline-form { display: inline-flex; margin-left: 4px; }
 .import-panel { margin-bottom: 18px; }

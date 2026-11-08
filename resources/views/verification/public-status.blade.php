@@ -18,6 +18,10 @@
                     <p>Full name: <strong>{{ $memberName }}</strong></p>
                     <p>Member number: <strong>{{ $memberNumber }}</strong></p>
                     <p>Membership date: <strong>{{ $membershipDate ?? 'Unavailable' }}</strong></p>
+                    <div class="public-card-actions" aria-label="Membership card actions">
+                        <a class="button button-primary" href="{{ $cardViewUrl }}">View Membership Card</a>
+                        <a class="button button-secondary" href="{{ $cardDownloadUrl }}">Download Membership Card</a>
+                    </div>
                 </div>
             @else
                 <div class="eyebrow">PUBLIC MEMBER CHECK</div>

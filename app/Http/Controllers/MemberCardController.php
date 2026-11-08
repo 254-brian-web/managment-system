@@ -8,6 +8,8 @@ use App\Services\QrCodeService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\URL;
+use Carbon\CarbonImmutable;
 use RuntimeException;
 
 class MemberCardController extends Controller
@@ -15,19 +17,32 @@ class MemberCardController extends Controller
     public function show(Member $member): Response
     {
         Gate::authorize('view', $member);
-        $member->loadMissing('qrCode');
+        return $this->cardPage($member, false);
+    }
 
-        $hasActiveQr = $member->qrCode !== null && $member->qrCode->revoked_at === null;
+    public function publicShow(Request $request, Member $member, QrCodeService $qrCodes): Response
+    {
+        $this->authorizePublicCardRequest($request, $member);
+        $expiresAt = CarbonImmutable::createFromTimestamp((int) $request->query('expires'), config('app.timezone'));
+        $downloadUrl = URL::temporarySignedRoute('public.membership.card.download', $expiresAt, ['member' => $member]);
 
-        return response()->view('members.card', [
-            'member' => $member,
-            'hasActiveQr' => $hasActiveQr,
-        ], 200, $this->privateHeaders());
+        return $this->cardPage($member, true, $downloadUrl, 'data:image/svg+xml;base64,'.base64_encode($qrCodes->svgFor($member)));
     }
 
     public function download(Request $request, Member $member, QrCodeService $qrCodes, AuditLogger $audit): Response
     {
         Gate::authorize('view', $member);
+        return $this->downloadCard($request, $member, $qrCodes, $audit);
+    }
+
+    public function publicDownload(Request $request, Member $member, QrCodeService $qrCodes, AuditLogger $audit): Response
+    {
+        $this->authorizePublicCardRequest($request, $member);
+        return $this->downloadCard($request, $member, $qrCodes, $audit);
+    }
+
+    private function downloadCard(Request $request, Member $member, QrCodeService $qrCodes, AuditLogger $audit): Response
+    {
         $member->loadMissing('qrCode');
 
         if (! $member->qrCode || $member->qrCode->revoked_at !== null) {
@@ -57,6 +72,28 @@ class MemberCardController extends Controller
             'Content-Type' => 'image/svg+xml; charset=UTF-8',
             'Content-Disposition' => 'attachment; filename="unity-sacco-membership-card.svg"',
         ]);
+    }
+
+    private function cardPage(Member $member, bool $publicAccess, ?string $downloadUrl = null, ?string $qrImageUrl = null): Response
+    {
+        $member->loadMissing('qrCode');
+        $hasActiveQr = $member->qrCode !== null && $member->qrCode->revoked_at === null;
+
+        return response()->view($publicAccess ? 'members.public-card' : 'members.card', [
+            'member' => $member,
+            'hasActiveQr' => $hasActiveQr,
+            'publicAccess' => $publicAccess,
+            'downloadUrl' => $downloadUrl,
+            'qrImageUrl' => $qrImageUrl,
+        ], 200, $this->privateHeaders());
+    }
+
+    private function authorizePublicCardRequest(Request $request, Member $member): void
+    {
+        abort_unless($request->hasValidSignature(), 403);
+        abort_unless($member->qrCodes()->whereNull('revoked_at')->exists(), 404);
+        $member->loadMissing('qrCode');
+        abort_unless($member->qrCode !== null && $member->qrCode->revoked_at === null, 404);
     }
 
     /** @return list<string> */

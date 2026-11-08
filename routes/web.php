@@ -32,6 +32,14 @@ Route::get('/membership-status/verify', [PublicMemberStatusFormController::class
 Route::post('/membership-status/verify', [PublicMemberStatusFormController::class, 'submit'])
     ->middleware('throttle:5,1')
     ->name('membership.status.submit');
+Route::get('/membership-status/card/{member}', [MemberCardController::class, 'publicShow'])
+    ->middleware(['signed', 'throttle:10,1'])
+    ->whereNumber('member')
+    ->name('public.membership.card.show');
+Route::get('/membership-status/card/{member}/download', [MemberCardController::class, 'publicDownload'])
+    ->middleware(['signed', 'throttle:10,1'])
+    ->whereNumber('member')
+    ->name('public.membership.card.download');
 
 Route::get('/verify/{token}', [PublicMemberVerificationController::class, 'show'])
     ->where('token', '[a-f0-9]{64}')

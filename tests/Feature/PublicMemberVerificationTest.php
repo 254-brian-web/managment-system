@@ -6,6 +6,7 @@ use App\Models\Member;
 use App\Models\QrCode;
 use App\Services\QrCodeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 class PublicMemberVerificationTest extends TestCase
@@ -97,12 +98,93 @@ class PublicMemberVerificationTest extends TestCase
             ->assertSee('Full name: <strong>'.$member->full_name.'</strong>', false)
             ->assertSee('Member number: <strong>'.$member->member_number.'</strong>', false)
             ->assertSee('Membership date: <strong>'.$member->joined_at->format('d M Y').'</strong>', false)
+            ->assertSee('View Membership Card')
+            ->assertSee('Download Membership Card')
             ->assertHeader('Referrer-Policy', 'no-referrer');
+
+        preg_match_all('~href="([^\"]*/membership-status/card/\d+(?:/download)?\?[^\"]+)"~', $response->getContent(), $cardLinks);
+        $this->assertCount(2, $cardLinks[1]);
+        $viewUrl = html_entity_decode($cardLinks[1][0], ENT_QUOTES | ENT_HTML5);
+        $downloadUrl = html_entity_decode($cardLinks[1][1], ENT_QUOTES | ENT_HTML5);
+        $cardPage = $this->get($viewUrl)->assertOk()
+            ->assertSee('membership-card-print', false)
+            ->assertSee($member->full_name)
+            ->assertSee($member->member_number)
+            ->assertSee('Active')
+            ->assertSee('data:image/svg+xml;base64,');
+        $this->assertStringContainsString('no-store', (string) $cardPage->headers->get('Cache-Control'));
+        foreach ([$member->national_id, $member->phone, $member->email] as $privateValue) {
+            $cardPage->assertDontSee($privateValue);
+        }
+        preg_match('~href="([^\"]*/membership-status/card/\d+/download\?[^\"]+)"~', $cardPage->getContent(), $cardPageDownload);
+        $this->assertNotEmpty($cardPageDownload[1] ?? null);
+        $this->get(html_entity_decode($cardPageDownload[1], ENT_QUOTES | ENT_HTML5))->assertOk()
+            ->assertHeader('Content-Type', 'image/svg+xml; charset=UTF-8');
+        $cardDownload = $this->get($downloadUrl)->assertOk()
+            ->assertHeader('Content-Type', 'image/svg+xml; charset=UTF-8')
+            ->assertSee('viewBox="0 0 856 540"', false)
+            ->assertSee('>Active</text>', false);
+        foreach ([$member->national_id, $member->phone, $member->email] as $privateValue) {
+            $cardDownload->assertDontSee($privateValue);
+        }
 
         foreach ([$member->national_id, $member->phone, $member->email] as $privateValue) {
             $response->assertDontSee($privateValue);
         }
-        $response->assertDontSee('Registered by')->assertDontSee('Record created')->assertDontSee('Last updated');
+        $response->assertDontSee('Registered by')->assertDontSee('Record created')->assertDontSee('Last updated')
+            ->assertDontSee($member->national_id)->assertDontSee($member->phone)->assertDontSee($member->email);
+    }
+
+    public function test_public_card_urls_require_a_valid_signature_and_expire(): void
+    {
+        [$member] = $this->memberWithQr();
+
+        $this->get('/membership-status/card/'.$member->id)->assertForbidden();
+
+        $this->post(route('membership.status.submit'), [
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+        ])->assertOk();
+
+        $expiredViewUrl = URL::temporarySignedRoute(
+            'public.membership.card.show',
+            now()->subMinute(),
+            ['member' => $member],
+        );
+        $this->get($expiredViewUrl)->assertForbidden();
+    }
+
+    public function test_revoking_qr_after_credentials_are_verified_invalidates_public_card_links(): void
+    {
+        [$member] = $this->memberWithQr();
+        $response = $this->post(route('membership.status.submit'), [
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+        ])->assertOk();
+        preg_match_all('~href="([^\"]*/membership-status/card/\d+(?:/download)?\?[^\"]+)"~', $response->getContent(), $cardLinks);
+        $this->assertCount(2, $cardLinks[1]);
+
+        $member->qrCode()->update(['revoked_at' => now()]);
+        foreach ($cardLinks[1] as $link) {
+            $this->get(html_entity_decode($link, ENT_QUOTES | ENT_HTML5))->assertNotFound();
+        }
+    }
+
+    public function test_public_membership_card_uses_current_database_status(): void
+    {
+        [$member] = $this->memberWithQr();
+        $member->update(['status' => 'inactive']);
+        $response = $this->post(route('membership.status.submit'), [
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+        ])->assertOk()->assertSee('status-inactive');
+        preg_match('~href="([^\"]*/membership-status/card/\d+\?[^\"]+)"~', $response->getContent(), $cardLink);
+        $this->assertNotEmpty($cardLink[1] ?? null);
+
+        $this->get(html_entity_decode($cardLink[1], ENT_QUOTES | ENT_HTML5))
+            ->assertOk()
+            ->assertSee('status-inactive')
+            ->assertSee('Inactive');
     }
 
     public function test_public_status_form_shows_current_inactive_status_after_matching_credentials(): void
@@ -131,7 +213,8 @@ class PublicMemberVerificationTest extends TestCase
                 ->assertSee('We could not verify these details. Check them and try again.')
                 ->assertDontSee($member->full_name)
                 ->assertDontSee($member->member_number)
-                ->assertDontSee('Membership status:');
+                ->assertDontSee('Membership status:')
+                ->assertDontSee('/membership-status/card/');
         }
     }
 
@@ -148,7 +231,10 @@ class PublicMemberVerificationTest extends TestCase
             ->assertDontSee($member->full_name)
             ->assertDontSee($member->member_number)
             ->assertDontSee($member->national_id)
-            ->assertDontSee('Membership status:');
+            ->assertDontSee('Membership status:')
+            ->assertDontSee('View Membership Card')
+            ->assertDontSee('Download Membership Card')
+            ->assertDontSee('/membership-status/card/');
     }
 
     public function test_public_status_form_rejects_credentials_when_all_qr_history_is_revoked(): void

@@ -6,6 +6,7 @@ use App\Models\Member;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\URL;
 
 class PublicMemberStatusFormController extends Controller
 {
@@ -47,6 +48,7 @@ class PublicMemberStatusFormController extends Controller
         $status = in_array($member->status, ['active', 'inactive'], true)
             ? $member->status
             : 'unavailable';
+        $cardExpiresAt = now(config('app.timezone'))->addMinutes(10);
 
         return $this->page([
             'result' => 'success',
@@ -54,6 +56,8 @@ class PublicMemberStatusFormController extends Controller
             'memberNumber' => $member->member_number,
             'membershipStatus' => $status,
             'membershipDate' => $member->joined_at?->format('d M Y'),
+            'cardViewUrl' => URL::temporarySignedRoute('public.membership.card.show', $cardExpiresAt, ['member' => $member]),
+            'cardDownloadUrl' => URL::temporarySignedRoute('public.membership.card.download', $cardExpiresAt, ['member' => $member]),
         ]);
     }
 
