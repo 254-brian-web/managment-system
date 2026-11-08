@@ -384,7 +384,7 @@ class MemberPhaseThreeTest extends TestCase
     {
         return array_merge([
             'member_number' => 'US-0001', 'full_name' => 'Amina Otieno', 'national_id' => '12345678',
-            'phone' => '0712345678', 'email' => 'amina@example.com', 'date_of_birth' => '1990-06-15',
+            'phone' => '0712345678', 'email' => 'amina@example.com', 'date_of_birth' => '2008-01-01',
             'gender' => 'Female', 'residence' => 'Kisumu', 'joined_at' => now()->subMonth()->toDateString(),
             'status' => 'active',
         ], $overrides);

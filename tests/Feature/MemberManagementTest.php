@@ -48,16 +48,16 @@ class MemberManagementTest extends TestCase
 
     public function test_registration_accepts_a_member_who_is_exactly_18(): void
     {
-        $this->travelTo(CarbonImmutable::parse('2026-11-07 12:00:00', config('app.timezone')));
+        $this->travelTo(CarbonImmutable::parse('2026-11-08 12:00:00', config('app.timezone')));
 
         try {
             $staff = User::factory()->create();
             $this->actingAs($staff)->post(route('members.store'), $this->validMember([
-                'date_of_birth' => '2008-11-07',
+                'date_of_birth' => '2008-11-08',
             ]))->assertRedirect();
 
             $member = Member::where('member_number', 'US-0001')->firstOrFail();
-            $this->assertSame('2008-11-07', $member->date_of_birth->format('Y-m-d'));
+            $this->assertSame('2008-11-08', $member->date_of_birth->format('Y-m-d'));
         } finally {
             $this->travelBack();
         }
@@ -81,9 +81,41 @@ class MemberManagementTest extends TestCase
         }
     }
 
+    public function test_registration_accepts_a_member_who_turned_18_yesterday(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-08 12:00:00', config('app.timezone')));
+
+        try {
+            $staff = User::factory()->create();
+            $this->actingAs($staff)->post(route('members.store'), $this->validMember([
+                'date_of_birth' => '2008-11-07',
+            ]))->assertRedirect();
+
+            $this->assertSame('2008-11-07', Member::where('member_number', 'US-0001')->firstOrFail()->date_of_birth->format('Y-m-d'));
+        } finally {
+            $this->travelBack();
+        }
+    }
+
+    public function test_registration_accepts_the_earliest_permitted_birth_date(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-08 12:00:00', config('app.timezone')));
+
+        try {
+            $staff = User::factory()->create();
+            $this->actingAs($staff)->post(route('members.store'), $this->validMember([
+                'date_of_birth' => '2008-01-01',
+            ]))->assertRedirect();
+
+            $this->assertSame('2008-01-01', Member::where('member_number', 'US-0001')->firstOrFail()->date_of_birth->format('Y-m-d'));
+        } finally {
+            $this->travelBack();
+        }
+    }
+
     public function test_registration_rejects_a_17_year_old(): void
     {
-        $this->travelTo(CarbonImmutable::parse('2026-11-07 12:00:00', config('app.timezone')));
+        $this->travelTo(CarbonImmutable::parse('2026-11-08 12:00:00', config('app.timezone')));
 
         try {
             $staff = User::factory()->create();
@@ -100,12 +132,12 @@ class MemberManagementTest extends TestCase
 
     public function test_registration_rejects_someone_turning_18_tomorrow(): void
     {
-        $this->travelTo(CarbonImmutable::parse('2026-11-07 12:00:00', config('app.timezone')));
+        $this->travelTo(CarbonImmutable::parse('2026-11-08 12:00:00', config('app.timezone')));
 
         try {
             $staff = User::factory()->create();
             $this->actingAs($staff)->from(route('members.create'))
-                ->post(route('members.store'), $this->validMember(['date_of_birth' => '2008-11-08']))
+                ->post(route('members.store'), $this->validMember(['date_of_birth' => '2008-11-09']))
                 ->assertRedirect(route('members.create'))
                 ->assertSessionHasErrors('date_of_birth');
 
@@ -121,7 +153,7 @@ class MemberManagementTest extends TestCase
 
         try {
             $staff = User::factory()->create();
-            foreach (['not-a-date', '2026-11-08', null] as $index => $dateOfBirth) {
+            foreach (['not-a-date', '2007-12-31', '2026-11-09', null] as $index => $dateOfBirth) {
                 $this->actingAs($staff)->from(route('members.create'))
                     ->post(route('members.store'), $this->validMember([
                         'member_number' => 'US-000'.($index + 1),
@@ -154,7 +186,36 @@ class MemberManagementTest extends TestCase
                 ->assertRedirect(route('members.edit', $member))
                 ->assertSessionHasErrors('date_of_birth');
 
-            $this->assertSame('1990-06-15', $member->fresh()->date_of_birth->format('Y-m-d'));
+            $this->assertSame('2008-01-01', $member->fresh()->date_of_birth->format('Y-m-d'));
+        } finally {
+            $this->travelBack();
+        }
+    }
+
+    public function test_member_edit_uses_the_same_birth_date_boundaries_as_registration(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-08 12:00:00', config('app.timezone')));
+
+        try {
+            $staff = User::factory()->create();
+            $member = $this->createMember();
+            $base = $this->validMember([
+                'member_number' => $member->member_number,
+                'national_id' => $member->national_id,
+            ]);
+
+            $this->actingAs($staff)->put(route('members.update', $member), array_merge($base, ['date_of_birth' => '2008-11-08']))
+                ->assertRedirect();
+            $this->assertSame('2008-11-08', $member->fresh()->date_of_birth->format('Y-m-d'));
+
+            foreach (['2007-12-31', '2008-11-09', '2026-11-09'] as $dateOfBirth) {
+                $this->from(route('members.edit', $member))
+                    ->put(route('members.update', $member), array_merge($base, ['date_of_birth' => $dateOfBirth]))
+                    ->assertRedirect(route('members.edit', $member))
+                    ->assertSessionHasErrors('date_of_birth');
+            }
+
+            $this->assertSame('2008-11-08', $member->fresh()->date_of_birth->format('Y-m-d'));
         } finally {
             $this->travelBack();
         }
@@ -162,7 +223,7 @@ class MemberManagementTest extends TestCase
 
     public function test_registration_and_edit_forms_limit_birth_date_to_the_18th_birthday_cutoff(): void
     {
-        $this->travelTo(CarbonImmutable::parse('2026-11-07 12:00:00', config('app.timezone')));
+        $this->travelTo(CarbonImmutable::parse('2026-11-08 12:00:00', config('app.timezone')));
 
         try {
             $staff = User::factory()->create();
@@ -170,11 +231,11 @@ class MemberManagementTest extends TestCase
 
             $this->actingAs($staff)->get(route('members.create'))
                 ->assertOk()
-                ->assertSee('max="2008-11-07"', false)
+                ->assertSee('min="2008-01-01" max="2008-11-08"', false)
                 ->assertSee('name="date_of_birth" type="date"', false);
             $this->actingAs($staff)->get(route('members.edit', $member))
                 ->assertOk()
-                ->assertSee('max="2008-11-07"', false)
+                ->assertSee('min="2008-01-01" max="2008-11-08"', false)
                 ->assertSee('name="date_of_birth" type="date"', false);
         } finally {
             $this->travelBack();
@@ -388,7 +449,7 @@ class MemberManagementTest extends TestCase
             'national_id' => '12345678',
             'phone' => '0712345678',
             'email' => 'amina@example.com',
-            'date_of_birth' => '1990-06-15',
+            'date_of_birth' => '2008-01-01',
             'gender' => 'Female',
             'residence' => 'Kisumu',
             'joined_at' => now()->subMonth()->toDateString(),
@@ -404,7 +465,7 @@ class MemberManagementTest extends TestCase
             'national_id' => '12345678',
             'phone' => '0712345678',
             'email' => null,
-            'date_of_birth' => '1990-06-15',
+            'date_of_birth' => '2008-01-01',
             'gender' => 'Female',
             'residence' => 'Kisumu',
             'joined_at' => now()->subMonth()->toDateString(),
