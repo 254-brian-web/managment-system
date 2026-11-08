@@ -17,6 +17,11 @@ class MemberPolicy
         return $this->viewAny($user);
     }
 
+    public function viewReports(User $user): bool
+    {
+        return $this->viewAny($user);
+    }
+
     public function view(User $user, Member $member): bool
     {
         return $this->viewAny($user);

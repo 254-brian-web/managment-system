@@ -7,6 +7,18 @@ document.querySelectorAll('form[data-confirm]').forEach((form) => {
     });
 });
 
+document.querySelectorAll('form[data-report-filter]').forEach((form) => {
+    form.addEventListener('submit', () => {
+        const button = form.querySelector('[type="submit"]');
+        const loading = form.querySelector('[data-report-loading]');
+        if (button) button.disabled = true;
+        if (loading) loading.hidden = false;
+        form.setAttribute('aria-busy', 'true');
+    });
+});
+
+document.querySelector('[data-print-reports]')?.addEventListener('click', () => window.print());
+
 function closeNavigation() {
     document.body.classList.remove('nav-open');
     toggle?.setAttribute('aria-expanded', 'false');

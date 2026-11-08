@@ -32,7 +32,9 @@
                 <a class="nav-link {{ request()->routeIs('admin.staff.*') ? 'is-active' : '' }}" href="{{ route('admin.staff.index') }}"><span class="nav-icon">S</span>Staff Management</a>
                 <a class="nav-link {{ request()->routeIs('admin.account.settings*') ? 'is-active' : '' }}" href="{{ route('admin.account.settings') }}"><span class="nav-icon">A</span>Account Settings</a>
             @endif
-            <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">R</span>Reports</span>
+            @if(auth()->user()->isApproved() && in_array(auth()->user()->role, ['admin', 'staff'], true))
+                <a class="nav-link {{ request()->routeIs('reports.*') ? 'is-active' : '' }}" href="{{ route('reports.index') }}"><span class="nav-icon">R</span>Reports</a>
+            @endif
         </nav>
         <div class="sidebar-footer">
             <span class="status-dot"></span>

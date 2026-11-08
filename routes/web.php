@@ -17,6 +17,7 @@ use App\Http\Controllers\MemberDocumentController;
 use App\Http\Controllers\MemberImportController;
 use App\Http\Controllers\MemberIntelligenceController;
 use App\Http\Controllers\DuplicateReviewController;
+use App\Http\Controllers\ReportsController;
 use App\Http\Controllers\MemberQrCodeController;
 use App\Http\Controllers\PublicMemberVerificationController;
 use Illuminate\Support\Facades\Auth;
@@ -75,6 +76,8 @@ Route::middleware(['session.timeout', 'auth', 'role:admin'])->prefix('admin')->n
 });
 
 Route::middleware(['session.timeout', 'auth', 'role:admin,staff'])->group(function (): void {
+    Route::get('/reports', [ReportsController::class, 'index'])->name('reports.index');
+    Route::get('/reports/export', [ReportsController::class, 'export'])->name('reports.export');
     Route::get('/audit-logs', AuditLogController::class)->name('audit-logs.index');
     Route::get('/admin/dashboard', [DashboardController::class, 'admin'])->middleware('role:admin')->name('admin.dashboard');
     Route::get('/staff/dashboard', [DashboardController::class, 'staff'])->middleware('role:staff')->name('staff.dashboard');

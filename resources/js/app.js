@@ -19,6 +19,17 @@ document.addEventListener('keydown', (event) => {
 });
 
 document.querySelector('[data-print-card]')?.addEventListener('click', () => window.print());
+document.querySelector('[data-print-reports]')?.addEventListener('click', () => window.print());
+
+document.querySelectorAll('form[data-report-filter]').forEach((form) => {
+    form.addEventListener('submit', () => {
+        const button = form.querySelector('[type="submit"]');
+        const loading = form.querySelector('[data-report-loading]');
+        if (button) button.disabled = true;
+        if (loading) loading.hidden = false;
+        form.setAttribute('aria-busy', 'true');
+    });
+});
 
 const passwordField = document.querySelector('[data-password-strength]');
 const strengthLabel = document.querySelector('[data-strength-label]');
