@@ -35,7 +35,11 @@ class MemberPhaseThreeTest extends TestCase
 
         $response = $this->actingAs($staff)->get(route('members.qr.show', $member))->assertOk();
         $response->assertHeader('Content-Type', 'image/svg+xml; charset=UTF-8');
-        $this->assertStringContainsString('<svg', $response->getContent());
+        $svg = $response->getContent();
+        $this->assertStringStartsWith('<svg', $svg);
+        $this->assertStringNotContainsString('<?xml', $svg);
+        $this->assertStringContainsString('</svg>', $svg);
+        $this->assertStringContainsString('<path', $svg);
         foreach ([$member->full_name, $member->national_id, $member->phone, $member->email, $member->residence] as $privateValue) {
             $this->assertStringNotContainsString($privateValue, $response->getContent());
         }

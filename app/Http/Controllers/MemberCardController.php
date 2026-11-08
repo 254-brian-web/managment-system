@@ -8,6 +8,7 @@ use App\Services\QrCodeService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
+use RuntimeException;
 
 class MemberCardController extends Controller
 {
@@ -34,6 +35,10 @@ class MemberCardController extends Controller
         }
 
         $qrSvg = $qrCodes->svgFor($member);
+        if (! preg_match('/\A<\?xml\b[^?]*\?>\s*<svg\b[^>]*>(.*)<\/svg>\s*\z/s', $qrSvg, $qrMatches)) {
+            throw new RuntimeException('The generated member QR code is not valid SVG.');
+        }
+
         $nameLines = $this->nameLines($member->full_name);
         $longestLine = max(array_map(fn (string $line): int => mb_strlen($line, 'UTF-8'), $nameLines));
         $nameFontSize = max(12, min(34, (int) floor(450 / max(1, $longestLine))));
@@ -41,7 +46,7 @@ class MemberCardController extends Controller
 
         $svg = view('members.card-svg', [
             'member' => $member,
-            'qrData' => base64_encode($qrSvg),
+            'qrMarkup' => $qrMatches[1],
             'nameLines' => $nameLines,
             'nameFontSize' => $nameFontSize,
             'nameStartY' => $nameStartY,

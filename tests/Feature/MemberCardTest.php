@@ -143,11 +143,19 @@ class MemberCardTest extends TestCase
         $this->assertStringContainsString('no-store', $cacheControl);
         $this->assertStringContainsString('max-age=0', $cacheControl);
 
-        preg_match('/data:image\/svg\+xml;base64,([A-Za-z0-9+\/=]+)/', $response->getContent(), $matches);
-        $this->assertNotEmpty($matches[1] ?? null);
-        $embeddedQr = base64_decode($matches[1], true);
-        $this->assertIsString($embeddedQr);
-        $this->assertSame(app(\App\Services\QrCodeService::class)->svgFor($member), $embeddedQr);
+        $qrSvg = app(\App\Services\QrCodeService::class)->svgFor($member);
+        $this->assertSame(1, preg_match(
+            '/\A<\?xml\b[^?]*\?>\s*<svg\b[^>]*>(.*)<\/svg>\s*\z/s',
+            $qrSvg,
+            $qrMatches
+        ));
+        $this->assertStringContainsString(
+            '<svg x="570" y="150" width="220" height="220" viewBox="0 0 280 280"',
+            $response->getContent()
+        );
+        $this->assertStringContainsString($qrMatches[1], $response->getContent());
+        $this->assertStringContainsString('<path fill-rule="evenodd" d="', $response->getContent());
+        $this->assertStringNotContainsString('data:image/svg+xml;base64,', $response->getContent());
 
         $this->assertSame($originalHash, $qr->fresh()->token_hash);
         $this->assertSame($originalGeneratedAt, $qr->fresh()->generated_at->toDateTimeString());

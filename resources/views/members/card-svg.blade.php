@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="856" height="540" viewBox="0 0 856 540" role="img" aria-labelledby="card-title card-description">
     <title id="card-title">Unity SACCO membership card for {{ $member->full_name ?: 'Name unavailable' }}</title>
     <desc id="card-description">Member number {{ $member->member_number }}. Status {{ ucfirst($member->status) }}. Scan the QR code for verification.</desc>
@@ -19,5 +18,7 @@
     <text x="72" y="494" fill="#cde2d5" font-family="Arial, sans-serif" font-size="15" letter-spacing="2">STATUS</text>
     <text x="170" y="494" fill="#ffffff" font-family="Arial, sans-serif" font-size="19" font-weight="700">{{ ucfirst($member->status) }}</text>
     <rect x="565" y="145" width="230" height="230" rx="8" fill="#ffffff" />
-    <image href="data:image/svg+xml;base64,{{ $qrData }}" xlink:href="data:image/svg+xml;base64,{{ $qrData }}" x="570" y="150" width="220" height="220" preserveAspectRatio="xMidYMid meet" />
+    <svg x="570" y="150" width="220" height="220" viewBox="0 0 280 280" preserveAspectRatio="xMidYMid meet">
+        {!! $qrMarkup !!}
+    </svg>
 </svg>

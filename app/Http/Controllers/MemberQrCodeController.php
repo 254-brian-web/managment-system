@@ -64,7 +64,17 @@ class MemberQrCodeController extends Controller
     public function show(Member $member, QrCodeService $qrCodes): Response
     {
         Gate::authorize('view', $member);
-        return response($qrCodes->svgFor($member), 200, [
+
+        $svg = preg_replace('/<\?xml\b[^?]*\?>/i', '', $qrCodes->svgFor($member));
+        if (! is_string($svg)) {
+            throw new RuntimeException('The generated member QR code could not be prepared.');
+        }
+        $svg = ltrim($svg, "\xEF\xBB\xBF \t\n\r\0\x0B");
+        if (! str_starts_with($svg, '<svg')) {
+            throw new RuntimeException('The generated member QR code is not valid SVG.');
+        }
+
+        return response($svg, 200, [
             'Content-Type' => 'image/svg+xml; charset=UTF-8',
             'Cache-Control' => 'private, no-store, max-age=0',
             'Referrer-Policy' => 'no-referrer',
