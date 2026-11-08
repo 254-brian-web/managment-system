@@ -164,10 +164,34 @@ class MemberManagementTest extends TestCase
         try {
             $staff = User::factory()->create();
             $this->actingAs($staff)->post(route('members.store'), $this->validMember([
-                'date_of_birth' => '2008-01-01',
+                'date_of_birth' => '1900-01-01',
             ]))->assertRedirect();
 
-            $this->assertSame('2008-01-01', Member::where('member_number', 'US-0001')->firstOrFail()->date_of_birth->format('Y-m-d'));
+            $this->assertSame('1900-01-01', Member::where('member_number', 'US-0001')->firstOrFail()->date_of_birth->format('Y-m-d'));
+        } finally {
+            $this->travelBack();
+        }
+    }
+
+    public function test_registration_accepts_adults_born_in_1990_2001_and_2003(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-08 12:00:00', config('app.timezone')));
+
+        try {
+            $staff = User::factory()->create();
+            foreach (['1990-06-23', '1998-12-31', '2001-06-23', '2003-06-23', '2006-06-23'] as $index => $dateOfBirth) {
+                $memberNumber = 'US-ADULT-'.($index + 1);
+                $this->actingAs($staff)->post(route('members.store'), $this->validMember([
+                    'member_number' => $memberNumber,
+                    'national_id' => '123456'.($index + 10),
+                    'phone' => ['0712345678', '0712345679', '0712345680', '0712345681', '0712345682'][$index],
+                    'email' => 'adult'.($index + 1).'@example.test',
+                    'date_of_birth' => $dateOfBirth,
+                ]))->assertRedirect();
+
+                $member = Member::where('member_number', $memberNumber)->firstOrFail();
+                $this->assertSame($dateOfBirth, $member->date_of_birth->format('Y-m-d'));
+            }
         } finally {
             $this->travelBack();
         }
@@ -182,7 +206,7 @@ class MemberManagementTest extends TestCase
             $this->actingAs($staff)->from(route('members.create'))
                 ->post(route('members.store'), $this->validMember(['date_of_birth' => '2009-11-06']))
                 ->assertRedirect(route('members.create'))
-                ->assertSessionHasErrors('date_of_birth');
+                ->assertSessionHasErrors(['date_of_birth' => 'Member must be 18 years old or above.']);
 
             $this->assertDatabaseCount('members', 0);
         } finally {
@@ -199,12 +223,66 @@ class MemberManagementTest extends TestCase
             $this->actingAs($staff)->from(route('members.create'))
                 ->post(route('members.store'), $this->validMember(['date_of_birth' => '2008-11-09']))
                 ->assertRedirect(route('members.create'))
-                ->assertSessionHasErrors('date_of_birth');
+                ->assertSessionHasErrors(['date_of_birth' => 'Member must be 18 years old or above.']);
 
             $this->assertDatabaseCount('members', 0);
         } finally {
             $this->travelBack();
         }
+    }
+
+    public function test_registration_shows_the_age_message_for_2018_birth_dates(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-08 12:00:00', config('app.timezone')));
+
+        try {
+            $staff = User::factory()->create();
+            $this->actingAs($staff)->from(route('members.create'))
+                ->post(route('members.store'), $this->validMember(['date_of_birth' => '2018-06-23']))
+                ->assertRedirect(route('members.create'))
+                ->assertSessionHasErrors(['date_of_birth' => 'Member must be 18 years old or above.']);
+
+            $this->get(route('members.create'))->assertOk()->assertSeeText('Member must be 18 years old or above.');
+        } finally {
+            $this->travelBack();
+        }
+    }
+
+    public function test_member_edit_shows_the_age_message_for_2018_birth_dates(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-08 12:00:00', config('app.timezone')));
+
+        try {
+            $staff = User::factory()->create();
+            $member = $this->createMember();
+
+            $this->actingAs($staff)->from(route('members.edit', $member))
+                ->put(route('members.update', $member), $this->validMember([
+                    'member_number' => $member->member_number,
+                    'national_id' => $member->national_id,
+                    'date_of_birth' => '2018-06-23',
+                ]))
+                ->assertRedirect(route('members.edit', $member))
+                ->assertSessionHasErrors(['date_of_birth' => 'Member must be 18 years old or above.']);
+
+            $this->get(route('members.edit', $member))->assertOk()->assertSeeText('Member must be 18 years old or above.');
+
+            $this->assertSame('2008-01-01', $member->fresh()->date_of_birth->format('Y-m-d'));
+        } finally {
+            $this->travelBack();
+        }
+    }
+
+    public function test_browser_dob_validation_uses_the_age_message_for_native_range_errors(): void
+    {
+        $script = file_get_contents(public_path('js/app.js'));
+
+        $this->assertIsString($script);
+        $this->assertStringContainsString("dateInput.setCustomValidity('Member must be 18 years old or above.')", $script);
+        $this->assertStringContainsString("dateInput.addEventListener('invalid', syncDateOfBirthValidity)", $script);
+        $this->assertStringContainsString("dateInput.addEventListener('input', syncDateOfBirthValidity)", $script);
+        $this->assertStringContainsString('dateInput.dataset.dobMax', $script);
+        $this->assertStringNotContainsString('dateInput.max', $script);
     }
 
     public function test_registration_rejects_invalid_and_future_birth_dates(): void
@@ -213,14 +291,21 @@ class MemberManagementTest extends TestCase
 
         try {
             $staff = User::factory()->create();
-            foreach (['not-a-date', '2007-12-31', '2026-11-09', '2030-12-31', null] as $index => $dateOfBirth) {
-                $this->actingAs($staff)->from(route('members.create'))
+            foreach (['not-a-date', '1899-12-31', '2026-01-01', '2026-11-09', '2028-01-01', '2029-01-01', '2030-12-31', null] as $index => $dateOfBirth) {
+                $response = $this->actingAs($staff)->from(route('members.create'))
                     ->post(route('members.store'), $this->validMember([
                         'member_number' => 'US-000'.($index + 1),
                         'date_of_birth' => $dateOfBirth,
                     ]))
-                    ->assertRedirect(route('members.create'))
-                    ->assertSessionHasErrors('date_of_birth');
+                    ->assertRedirect(route('members.create'));
+
+                if ($dateOfBirth === '1899-12-31') {
+                    $response->assertSessionHasErrors(['date_of_birth' => 'The date of birth cannot be earlier than 1 January 1900.']);
+                } elseif (is_string($dateOfBirth) && $dateOfBirth !== 'not-a-date') {
+                    $response->assertSessionHasErrors(['date_of_birth' => 'Member must be 18 years old or above.']);
+                } else {
+                    $response->assertSessionHasErrors('date_of_birth');
+                }
             }
 
             $this->assertDatabaseCount('members', 0);
@@ -244,7 +329,7 @@ class MemberManagementTest extends TestCase
                     'date_of_birth' => '2009-11-06',
                 ]))
                 ->assertRedirect(route('members.edit', $member))
-                ->assertSessionHasErrors('date_of_birth');
+                ->assertSessionHasErrors(['date_of_birth' => 'Member must be 18 years old or above.']);
 
             $this->assertSame('2008-01-01', $member->fresh()->date_of_birth->format('Y-m-d'));
         } finally {
@@ -268,14 +353,24 @@ class MemberManagementTest extends TestCase
                 ->assertRedirect();
             $this->assertSame('2008-11-08', $member->fresh()->date_of_birth->format('Y-m-d'));
 
-            foreach (['2007-12-31', '2008-11-09', '2026-11-09', '2030-12-31'] as $dateOfBirth) {
-                $this->from(route('members.edit', $member))
-                    ->put(route('members.update', $member), array_merge($base, ['date_of_birth' => $dateOfBirth]))
-                    ->assertRedirect(route('members.edit', $member))
-                    ->assertSessionHasErrors('date_of_birth');
+            foreach (['1990-06-23', '1998-12-31', '2001-06-23', '2003-06-23', '2006-06-23'] as $dateOfBirth) {
+                $this->put(route('members.update', $member), array_merge($base, ['date_of_birth' => $dateOfBirth]))
+                    ->assertRedirect();
+                $this->assertSame($dateOfBirth, $member->fresh()->date_of_birth->format('Y-m-d'));
             }
 
-            $this->assertSame('2008-11-08', $member->fresh()->date_of_birth->format('Y-m-d'));
+            foreach (['1899-12-31', '2008-11-09', '2018-06-23', '2026-01-01', '2026-11-09', '2028-01-01', '2029-01-01', '2030-12-31'] as $dateOfBirth) {
+                $response = $this->from(route('members.edit', $member))
+                    ->put(route('members.update', $member), array_merge($base, ['date_of_birth' => $dateOfBirth]))
+                    ->assertRedirect(route('members.edit', $member));
+
+                $expectedMessage = $dateOfBirth === '1899-12-31'
+                    ? 'The date of birth cannot be earlier than 1 January 1900.'
+                    : 'Member must be 18 years old or above.';
+                $response->assertSessionHasErrors(['date_of_birth' => $expectedMessage]);
+            }
+
+            $this->assertSame('2006-06-23', $member->fresh()->date_of_birth->format('Y-m-d'));
         } finally {
             $this->travelBack();
         }
@@ -291,12 +386,49 @@ class MemberManagementTest extends TestCase
 
             $this->actingAs($staff)->get(route('members.create'))
                 ->assertOk()
-                ->assertSee('min="2008-01-01" max="2030-12-31"', false)
-                ->assertSee('name="date_of_birth" type="date"', false);
+                ->assertSee('min="1900-01-01" data-dob-max="2008-11-08"', false)
+                ->assertSee('name="date_of_birth" type="date"', false)
+                ->assertSee('value="1900"', false)
+                ->assertSee('value="1990"', false)
+                ->assertSee('value="2001"', false)
+                ->assertSee('value="2003"', false)
+                ->assertSee('value="2008"', false)
+                ->assertDontSee('<option value="2026"', false);
             $this->actingAs($staff)->get(route('members.edit', $member))
                 ->assertOk()
-                ->assertSee('min="2008-01-01" max="2030-12-31"', false)
-                ->assertSee('name="date_of_birth" type="date"', false);
+                ->assertSee('min="1900-01-01" data-dob-max="2008-11-08"', false)
+                ->assertSee('name="date_of_birth" type="date"', false)
+                ->assertSee('value="1990"', false)
+                ->assertSee('value="2001"', false)
+                ->assertSee('value="2003"', false)
+                ->assertSee('value="2008"', false)
+                ->assertDontSee('<option value="2026"', false);
+        } finally {
+            $this->travelBack();
+        }
+    }
+
+    public function test_eligible_birth_date_and_picker_year_range_advance_with_the_current_date(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2027-11-08 12:00:00', config('app.timezone')));
+
+        try {
+            $staff = User::factory()->create();
+            $this->actingAs($staff)->get(route('members.create'))
+                ->assertOk()
+                ->assertSee('min="1900-01-01" data-dob-max="2009-11-08"', false)
+                ->assertSee('<option value="2009"', false);
+
+            $this->post(route('members.store'), $this->validMember([
+                'member_number' => 'US-DYNAMIC-18',
+                'date_of_birth' => '2009-11-08',
+            ]))->assertRedirect();
+
+            $this->from(route('members.create'))->post(route('members.store'), $this->validMember([
+                'member_number' => 'US-DYNAMIC-UNDERAGE',
+                'date_of_birth' => '2009-11-09',
+            ]))->assertRedirect(route('members.create'))
+                ->assertSessionHasErrors(['date_of_birth' => 'Member must be 18 years old or above.']);
         } finally {
             $this->travelBack();
         }

@@ -23,7 +23,8 @@ abstract class MemberRequest extends FormRequest
             'date_of_birth' => [
                 'required',
                 'date',
-                'after_or_equal:2008-01-01',
+                'after_or_equal:1900-01-01',
+                'before_or_equal:today',
                 'before_or_equal:'.today(config('app.timezone'))->subYears(18)->toDateString(),
             ],
             'gender' => ['nullable', 'string', 'max:20'],
@@ -39,8 +40,8 @@ abstract class MemberRequest extends FormRequest
             'national_id.unique' => 'A member with this national ID already exists.',
             'member_number.unique' => 'This member number is already in use.',
             'phone.regex' => 'Enter a Kenyan mobile number, for example 0712345678, 0112345678, +254712345678, or 254112345678.',
-            'date_of_birth.after_or_equal' => 'The date of birth cannot be earlier than 1 January 2008.',
-            'date_of_birth.before_or_equal' => 'The member must be at least 18 years old on the registration date.',
+            'date_of_birth.after_or_equal' => 'The date of birth cannot be earlier than 1 January 1900.',
+            'date_of_birth.before_or_equal' => 'Member must be 18 years old or above.',
             'joined_at.before_or_equal' => 'The membership date cannot be in the future.',
         ];
     }

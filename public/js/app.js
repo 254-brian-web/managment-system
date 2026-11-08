@@ -1,6 +1,53 @@
 const toggle = document.querySelector('[data-nav-toggle]');
 const closeTargets = document.querySelectorAll('[data-nav-close]');
 
+document.querySelectorAll('[data-dob-year-picker]').forEach((wrapper) => {
+    const dateInput = document.querySelector('#date_of_birth');
+    const yearSelect = wrapper.querySelector('[data-dob-year-select]');
+    if (!dateInput || !yearSelect) return;
+
+    wrapper.hidden = false;
+    const syncDateOfBirthValidity = () => {
+        const latestEligibleDate = dateInput.dataset.dobMax || '';
+        dateInput.setCustomValidity('');
+        if (dateInput.value && latestEligibleDate && dateInput.value > latestEligibleDate) {
+            dateInput.setCustomValidity('Member must be 18 years old or above.');
+        } else if (dateInput.value && dateInput.value < dateInput.min) {
+            dateInput.setCustomValidity('The date of birth cannot be earlier than 1 January 1900.');
+        }
+    };
+    dateInput.addEventListener('input', syncDateOfBirthValidity);
+    // Replace the browser's native rangeOverflow wording before it reports a
+    // validation error, including cases where input/change did not run first.
+    dateInput.addEventListener('invalid', syncDateOfBirthValidity);
+    dateInput.addEventListener('change', () => {
+        yearSelect.value = dateInput.value ? dateInput.value.slice(0, 4) : '';
+        syncDateOfBirthValidity();
+    });
+    yearSelect.addEventListener('change', () => {
+        const year = Number(yearSelect.value);
+        if (!Number.isInteger(year) || year < 1900) return;
+
+        let month = 1;
+        let day = 1;
+        const dateParts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateInput.value);
+        if (dateParts) {
+            month = Number(dateParts[2]);
+            day = Number(dateParts[3]);
+        }
+
+        const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+        day = Math.min(day, lastDay);
+        const pad = (value) => String(value).padStart(2, '0');
+        let selectedDate = `${year}-${pad(month)}-${pad(day)}`;
+        const latestEligibleDate = dateInput.dataset.dobMax || '';
+        if (latestEligibleDate && selectedDate > latestEligibleDate) selectedDate = latestEligibleDate;
+        dateInput.value = selectedDate;
+        dateInput.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    syncDateOfBirthValidity();
+});
+
 document.querySelectorAll('form[data-confirm]').forEach((form) => {
     form.addEventListener('submit', (event) => {
         if (!window.confirm(form.dataset.confirm)) event.preventDefault();
