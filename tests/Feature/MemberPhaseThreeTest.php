@@ -82,6 +82,30 @@ class MemberPhaseThreeTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'member.document_downloaded', 'record_id' => $member->id]);
     }
 
+    public function test_member_documents_render_as_readable_mobile_cards_and_images_can_be_previewed(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $member = $this->createMember();
+        $this->actingAs($staff)->post(route('members.documents.store', $member), [
+            'document' => UploadedFile::fake()->create('member-photo.png', 20, 'image/png'),
+            'category' => 'photo',
+        ])->assertRedirect();
+        $document = $member->documents()->firstOrFail();
+
+        $this->get(route('members.show', $member))->assertOk()
+            ->assertSee('documents-table', false)
+            ->assertSee('data-label="Document"', false)
+            ->assertSee('Preview image')
+            ->assertSee('data-confirm="Delete this document permanently?', false);
+        $this->assertStringContainsString('.documents-table td::before', file_get_contents(public_path('css/app.css')));
+
+        $this->get(route('members.documents.preview', [$member, $document]))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/png')
+            ->assertHeader('Content-Disposition', 'inline');
+    }
+
     public function test_document_upload_validates_file_type_and_role(): void
     {
         Storage::fake('local');
@@ -109,7 +133,7 @@ class MemberPhaseThreeTest extends TestCase
         $this->assertDatabaseCount('documents', 0);
     }
 
-    public function test_document_delete_requires_admin_and_checks_parent_member(): void
+    public function test_approved_staff_can_delete_owned_document_and_admin_cannot_delete_another_members_document(): void
     {
         Storage::fake('local');
         $staff = User::factory()->create();
@@ -121,7 +145,18 @@ class MemberPhaseThreeTest extends TestCase
         ])->assertRedirect();
         $document = $member->documents()->firstOrFail();
 
-        $this->actingAs($staff)->delete(route('members.documents.destroy', [$member, $document]))->assertForbidden();
+        $this->actingAs($staff)->delete(route('members.documents.destroy', [$member, $document]))->assertRedirect();
+        Storage::disk('local')->assertMissing($document->storage_path);
+        $this->assertDatabaseMissing('documents', ['id' => $document->id]);
+
+        $this->actingAs($staff)->post(route('members.documents.store', $member), [
+            'document' => UploadedFile::fake()->create('second.pdf', 20, 'application/pdf'),
+        ])->assertRedirect();
+        $document = $member->documents()->firstOrFail();
+        $this->actingAs($staff)->get(route('members.show', $member))->assertOk()
+            ->assertSee('data-confirm="Delete this document permanently?', false)
+            ->assertSee('name="_method" value="DELETE"', false)
+            ->assertSee('name="_token"', false);
         $this->actingAs($admin)->delete(route('members.documents.destroy', [$otherMember, $document]))->assertNotFound();
         Storage::disk('local')->assertExists($document->storage_path);
         $this->assertDatabaseHas('documents', ['id' => $document->id]);

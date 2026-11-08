@@ -74,6 +74,6 @@ class MemberPolicy
 
     public function deleteDocument(User $user, Member $member): bool
     {
-        return $user->isAdministrator();
+        return $this->viewAny($user);
     }
 }

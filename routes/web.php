@@ -102,6 +102,7 @@ Route::middleware(['session.timeout', 'auth', 'role:admin,staff'])->group(functi
     Route::get('/members/{member}/membership-card/download', [MemberCardController::class, 'download'])->name('members.card.download');
     Route::post('/members/{member}/documents', [MemberDocumentController::class, 'store'])->name('members.documents.store');
     Route::get('/members/{member}/documents/{document}', [MemberDocumentController::class, 'download'])->name('members.documents.download');
+    Route::get('/members/{member}/documents/{document}/preview', [MemberDocumentController::class, 'preview'])->name('members.documents.preview');
     Route::delete('/members/{member}/documents/{document}', [MemberDocumentController::class, 'destroy'])->name('members.documents.destroy');
     Route::patch('/members/{member}/status', [MemberController::class, 'updateStatus'])->name('members.status');
 });

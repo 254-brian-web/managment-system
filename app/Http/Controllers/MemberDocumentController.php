@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Throwable;
 
 class MemberDocumentController extends Controller
@@ -61,6 +62,28 @@ class MemberDocumentController extends Controller
         return Storage::disk('local')->download($document->storage_path, $document->original_name, [
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    public function preview(Member $member, Document $document): BinaryFileResponse
+    {
+        Gate::authorize('viewDocument', $member);
+        abort_unless($document->member_id === $member->id && $this->isSafePath($member, $document), 404);
+
+        $extension = strtolower(pathinfo($document->storage_path, PATHINFO_EXTENSION));
+        $mimeType = match ($extension) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            default => abort(404),
+        };
+        $disk = Storage::disk('local');
+        abort_unless($disk->exists($document->storage_path), 404);
+
+        return response()->file($disk->path($document->storage_path), [
+            'Content-Type' => $mimeType,
+            'Content-Disposition' => 'inline',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 
