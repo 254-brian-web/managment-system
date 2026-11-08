@@ -23,7 +23,7 @@ class StaffApprovalController extends Controller
 
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:120'],
-            'status' => ['nullable', Rule::in(['pending', 'active', 'inactive', 'suspended'])],
+            'status' => ['nullable', Rule::in(['pending', 'active', 'inactive'])],
         ]);
 
         $staff = User::query()

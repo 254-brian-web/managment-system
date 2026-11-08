@@ -12,7 +12,7 @@
     <section class="panel">
         <form method="GET" action="{{ route('admin.staff.index') }}" class="filter-bar" role="search">
             <div class="field"><label for="staff-search">Search staff</label><input id="staff-search" type="search" name="search" value="{{ $filters['search'] ?? '' }}" placeholder="Name or email"></div>
-            <div class="field"><label for="staff-status">Account status</label><select id="staff-status" name="status"><option value="">All statuses</option>@foreach(['pending', 'active', 'inactive', 'suspended'] as $status)<option value="{{ $status }}" @selected(($filters['status'] ?? '') === $status)>{{ ucfirst($status) }}</option>@endforeach</select></div>
+            <div class="field"><label for="staff-status">Account status</label><select id="staff-status" name="status"><option value="">All statuses</option>@foreach(['pending', 'active', 'inactive'] as $status)<option value="{{ $status }}" @selected(($filters['status'] ?? '') === $status)>{{ ucfirst($status) }}</option>@endforeach</select></div>
             <button class="button button-secondary" type="submit">Filter</button>
             @if(($filters['search'] ?? '') !== '' || ($filters['status'] ?? '') !== '')<a class="button button-quiet" href="{{ route('admin.staff.index') }}">Clear</a>@endif
         </form>

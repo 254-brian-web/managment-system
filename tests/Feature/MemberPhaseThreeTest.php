@@ -9,6 +9,7 @@ use App\Models\ImportBatch;
 use App\Services\AuditLogger;
 use App\Services\MemberCsvImportService;
 use App\Services\QrCodeService;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
@@ -383,6 +384,82 @@ class MemberPhaseThreeTest extends TestCase
         $this->assertSame(2, $inspection['valid']);
         $this->assertSame(0, $inspection['invalid']);
         $this->assertSame(['0112345678', '254112345678'], array_column(array_column($inspection['valid_rows'], 'data'), 'phone'));
+    }
+
+    public function test_csv_import_accepts_sample_iso_dates_all_supported_phone_formats_and_mixed_status_case(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-08 12:00:00', config('app.timezone')));
+
+        try {
+        $csv = "member_number,full_name,national_id,phone,email,date_of_birth,gender,residence,joined_at,status\n".
+            "US-SAMPLE-01,Local Seven,87654321,0712345678,one@example.test,2006-06-23,Female,Nairobi,2026-09-01, Active \n".
+            "US-SAMPLE-02,Local One,87654322,0112345678,two@example.test,2008-11-08,Male,Nairobi,2026-09-01,INACTIVE\n".
+            "US-SAMPLE-03,Plus Seven,87654323,+254712345678,three@example.test,2003-06-23,Female,Nairobi,2026-09-01,active\n".
+            "US-SAMPLE-04,Plus One,87654324,+254112345678,four@example.test,1998-12-31,Male,Nairobi,2026-09-01,Inactive\n".
+            "US-SAMPLE-05,Bare Seven,87654325,254712345678,five@example.test,2006-06-23,Female,Nairobi,2026-09-01, ACTIVE \n".
+            "US-SAMPLE-06,Bare One,87654326,254112345678,six@example.test,2003-06-23,Male,Nairobi,2026-09-01,inactive\n";
+        $upload = UploadedFile::fake()->createWithContent('sample-members.csv', $csv);
+
+        $inspection = app(MemberCsvImportService::class)->inspect($upload->getRealPath());
+
+        $this->assertSame(6, $inspection['valid']);
+        $this->assertSame(0, $inspection['invalid']);
+        $this->assertSame([
+            '0712345678', '0112345678', '+254712345678', '+254112345678', '254712345678', '254112345678',
+        ], array_column(array_column($inspection['valid_rows'], 'data'), 'phone'));
+        $this->assertSame(['2006-06-23', '2008-11-08', '2003-06-23', '1998-12-31', '2006-06-23', '2003-06-23'], array_column(array_column($inspection['valid_rows'], 'data'), 'date_of_birth'));
+        $this->assertSame(['active', 'inactive', 'active', 'inactive', 'active', 'inactive'], array_column(array_column($inspection['valid_rows'], 'data'), 'status'));
+
+        config(['app.key' => 'base64:'.base64_encode(str_repeat('s', 32))]);
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $this->actingAs($staff)->post(route('members.import.store'), [
+            'csv' => UploadedFile::fake()->createWithContent('sample-members.csv', $csv),
+        ])->assertRedirect();
+        $batch = ImportBatch::latest('id')->firstOrFail();
+        $this->assertSame(6, $batch->valid_rows);
+        $this->actingAs($staff)->post(route('members.import.confirm', $batch))
+            ->assertRedirect(route('members.import.show', $batch));
+
+        $this->assertDatabaseHas('members', [
+            'member_number' => 'US-SAMPLE-01', 'phone' => '0712345678',
+            'status' => 'active',
+        ]);
+        $this->assertSame('2006-06-23', Member::where('member_number', 'US-SAMPLE-01')->firstOrFail()->date_of_birth->format('Y-m-d'));
+        $this->assertDatabaseHas('members', [
+            'member_number' => 'US-SAMPLE-02', 'phone' => '0112345678',
+            'status' => 'inactive',
+        ]);
+        $this->assertSame('2008-11-08', Member::where('member_number', 'US-SAMPLE-02')->firstOrFail()->date_of_birth->format('Y-m-d'));
+        $this->assertDatabaseHas('members', [
+            'member_number' => 'US-SAMPLE-04', 'phone' => '+254112345678',
+            'status' => 'inactive',
+        ]);
+        $this->assertSame('1998-12-31', Member::where('member_number', 'US-SAMPLE-04')->firstOrFail()->date_of_birth->format('Y-m-d'));
+        } finally {
+            $this->travelBack();
+        }
+    }
+
+    public function test_csv_import_reports_invalid_phone_dob_age_and_status_values_by_row(): void
+    {
+        $csv = "member_number,full_name,national_id,phone,email,date_of_birth,gender,residence,joined_at,status\n".
+            "US-INVALID-PHONE,Invalid Phone,87654331,0812345678,,2003-06-23,,,2026-09-01,active\n".
+            "US-INVALID-DATE,Invalid Date,87654332,0712345678,,23-06-2003,,,2026-09-01,active\n".
+            "US-UNDERAGE,Underage,87654333,0712345679,,2018-06-23,,,2026-09-01,active\n".
+            "US-INVALID-STATUS,Invalid Status,87654334,0712345680,,2003-06-23,,,2026-09-01,Unknown\n".
+            "US-FUTURE,Future DOB,87654335,0712345681,,2027-01-01,,,2026-09-01,active\n";
+        $upload = UploadedFile::fake()->createWithContent('invalid-members.csv', $csv);
+
+        $inspection = app(MemberCsvImportService::class)->inspect($upload->getRealPath());
+
+        $this->assertSame(0, $inspection['valid']);
+        $this->assertSame(5, $inspection['invalid']);
+        $this->assertContains('Enter a Kenyan mobile number, for example 0712345678, 0112345678, +254712345678, +254112345678, 254712345678, or 254112345678.', $inspection['results'][0]['errors']);
+        $this->assertStringContainsString('YYYY-MM-DD', implode(' ', $inspection['results'][1]['errors']));
+        $this->assertContains('Member must be 18 years old or above.', $inspection['results'][2]['errors']);
+        $this->assertContains('Status must be Active or Inactive.', $inspection['results'][3]['errors']);
+        $this->assertContains('Member must be 18 years old or above.', $inspection['results'][4]['errors']);
     }
 
     public function test_csv_staging_failure_rolls_back_batch_audit_and_staged_file(): void

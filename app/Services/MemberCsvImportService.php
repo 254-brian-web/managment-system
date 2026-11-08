@@ -51,17 +51,40 @@ class MemberCsvImportService
                     if ($value === '') $data[$key] = null;
                 }
                 if (empty($data['status'])) $data['status'] = 'active';
+                $data['status'] = strtolower(trim((string) $data['status']));
+
+                if (is_string($data['date_of_birth'] ?? null)) {
+                    $dateOfBirth = $data['date_of_birth'];
+                    $parsedDate = \DateTimeImmutable::createFromFormat('!Y-m-d', $dateOfBirth);
+                    $parseErrors = \DateTimeImmutable::getLastErrors();
+                    if ($parsedDate !== false
+                        && ($parseErrors === false || ($parseErrors['warning_count'] === 0 && $parseErrors['error_count'] === 0))
+                        && $parsedDate->format('Y-m-d') === $dateOfBirth) {
+                        $data['date_of_birth'] = $parsedDate->format('Y-m-d');
+                    }
+                }
+
                 $validator = Validator::make($data, [
                     'member_number' => ['required', 'string', 'max:32'],
                     'full_name' => ['required', 'string', 'max:255'],
                     'national_id' => ['required', 'regex:/^\d{7,8}$/'],
                     'phone' => ['required', 'regex:/^(?:(?:\+?254)|0)[17]\d{8}$/', 'max:13'],
                     'email' => ['nullable', 'email:rfc', 'max:255'],
-                    'date_of_birth' => ['nullable', 'date', 'before_or_equal:today'],
+                    'date_of_birth' => [
+                        'nullable',
+                        'date_format:Y-m-d',
+                        'before_or_equal:today',
+                        'before_or_equal:'.today(config('app.timezone'))->subYears(18)->toDateString(),
+                    ],
                     'gender' => ['nullable', 'string', 'max:20'],
                     'residence' => ['nullable', 'string', 'max:255'],
                     'joined_at' => ['required', 'date', 'before_or_equal:today'],
                     'status' => ['required', 'in:active,inactive'],
+                ], [
+                    'phone.regex' => 'Enter a Kenyan mobile number, for example 0712345678, 0112345678, +254712345678, +254112345678, 254712345678, or 254112345678.',
+                    'date_of_birth.date_format' => 'Date of birth must use YYYY-MM-DD format.',
+                    'date_of_birth.before_or_equal' => 'Member must be 18 years old or above.',
+                    'status.in' => 'Status must be Active or Inactive.',
                 ]);
                 if ($validator->fails()) {
                     $results[] = ['row' => $line, 'status' => 'invalid', 'errors' => array_values($validator->errors()->all())];

@@ -33,6 +33,20 @@ class StaffManagementTest extends TestCase
             ->assertDontSee($staff->password)->assertDontSee($staff->remember_token ?? 'REMEMBER_TOKEN_VALUE');
     }
 
+    public function test_staff_status_filter_offers_active_pending_and_inactive_but_not_suspended(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $response = $this->actingAs($admin)->get(route('admin.staff.index'))->assertOk();
+        $response->assertSee('<option value="pending"', false)
+            ->assertSee('<option value="active"', false)
+            ->assertSee('<option value="inactive"', false)
+            ->assertDontSee('<option value="suspended"', false);
+
+        $this->actingAs($admin)->get(route('admin.staff.index', ['status' => 'suspended']))
+            ->assertSessionHasErrors('status');
+    }
+
     public function test_administrator_can_edit_staff_contact_details_without_changing_role_or_account_state(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
