@@ -18,8 +18,9 @@ class AuthenticationFlowTest extends TestCase
 
     public function test_login_page_and_staff_registration_page_are_public(): void
     {
-        $this->get('/login')->assertOk()->assertSee('Welcome back')->assertSee('Register as staff')->assertSee('Forgot Password?');
-        $this->get('/staff/register')->assertOk()->assertSee('Request staff access');
+        $this->get('/login')->assertOk()->assertSee('Welcome back')->assertSee('Register as staff')->assertSee('Forgot Password?')
+            ->assertSee('Email Address')->assertSee('type="email"', false)->assertDontSee('username');
+        $this->get('/staff/register')->assertOk()->assertSee('Request staff access')->assertDontSee('username');
     }
 
     public function test_password_reset_request_uses_registered_email_for_account_with_null_username(): void
@@ -249,6 +250,32 @@ class AuthenticationFlowTest extends TestCase
         $this->assertTrue(Hash::check('A secure password 2026', $user->password));
         $this->assertNotSame('A secure password 2026', $user->password);
         $this->assertDatabaseHas('audit_logs', ['action' => 'staff.registration_requested']);
+    }
+
+    public function test_staff_signup_accepts_local_and_international_kenyan_07_and_01_numbers(): void
+    {
+        $numbers = ['0712345678', '0112345678', '+254712345678', '+254112345678', '254712345678', '254112345678'];
+
+        foreach ($numbers as $index => $phone) {
+            $email = "staff-phone-{$index}@example.test";
+            $this->post('/staff/register', [
+                'name' => "Staff Phone {$index}", 'email' => $email, 'phone' => $phone,
+                'password' => 'A secure password 2026', 'password_confirmation' => 'A secure password 2026',
+            ])->assertRedirect('/login')->assertSessionHasNoErrors();
+
+            $this->assertDatabaseHas('users', ['email' => $email, 'phone' => $phone, 'role' => 'staff', 'status' => 'pending']);
+        }
+    }
+
+    public function test_staff_signup_rejects_unsupported_kenyan_phone_prefixes_and_lengths(): void
+    {
+        foreach (['0812345678', '071234567', '07123456789', '+254812345678', '+2541123456789'] as $index => $phone) {
+            $this->from('/staff/register')->post('/staff/register', [
+                'name' => "Invalid Staff {$index}", 'email' => "invalid-phone-{$index}@example.test", 'phone' => $phone,
+                'password' => 'A secure password 2026', 'password_confirmation' => 'A secure password 2026',
+            ])->assertRedirect('/staff/register')->assertSessionHasErrors('phone');
+        }
+        $this->assertDatabaseCount('users', 0);
     }
 
     public function test_signup_rejects_duplicate_email_without_disclosing_the_existing_account(): void

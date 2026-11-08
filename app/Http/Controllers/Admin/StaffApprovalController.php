@@ -27,14 +27,13 @@ class StaffApprovalController extends Controller
         ]);
 
         $staff = User::query()
-            ->select(['id', 'name', 'username', 'email', 'phone', 'role', 'status', 'created_at', 'approved_by', 'approved_at'])
+            ->select(['id', 'name', 'email', 'phone', 'role', 'status', 'created_at', 'approved_by', 'approved_at'])
             ->with('approver:id,name')
             ->whereIn('role', ['staff', 'admin'])
             ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))
             ->when($filters['search'] ?? null, function (Builder $query, string $search): void {
                 $query->where(function (Builder $query) use ($search): void {
                     $query->where('name', 'like', '%'.$search.'%')
-                        ->orWhere('username', 'like', '%'.$search.'%')
                         ->orWhere('email', 'like', '%'.$search.'%');
                 });
             })
@@ -49,7 +48,7 @@ class StaffApprovalController extends Controller
     {
         $this->authorizeAdministrator($request);
         $user = User::query()
-            ->select(['id', 'name', 'username', 'email', 'phone', 'role', 'status', 'created_at', 'approved_by', 'approved_at'])
+            ->select(['id', 'name', 'email', 'phone', 'role', 'status', 'created_at', 'approved_by', 'approved_at'])
             ->with('approver:id,name')
             ->findOrFail($userId);
         abort_unless(in_array($user->role, ['staff', 'admin'], true), 404);
@@ -63,12 +62,56 @@ class StaffApprovalController extends Controller
                 'staff.account_approved',
                 'staff.account_deactivated',
                 'staff.account_reactivated',
+                'staff.account_updated',
             ])
             ->latest('id')
             ->limit(30)
             ->get();
 
         return view('admin.staff.show', compact('user', 'history'));
+    }
+
+    public function edit(Request $request, int $userId): View
+    {
+        $this->authorizeAdministrator($request);
+        $user = User::query()->where('role', 'staff')->findOrFail($userId);
+
+        return view('admin.staff.edit', compact('user'));
+    }
+
+    public function update(Request $request, int $userId, AuditLogger $audit): RedirectResponse
+    {
+        $this->authorizeAdministrator($request);
+        $target = User::query()->where('role', 'staff')->findOrFail($userId);
+
+        if (is_string($request->input('email'))) {
+            $request->merge(['email' => mb_strtolower(trim($request->input('email')))]);
+        }
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'email' => ['required', 'string', 'email:rfc', 'max:255', Rule::unique('users', 'email')->ignore($target->id)],
+            'phone' => ['required', 'string', 'regex:/^(?:(?:\\+?254)|0)[17]\\d{8}$/', 'max:13'],
+        ], [
+            'phone.regex' => 'Enter a Kenyan mobile number, for example 0712345678, 0112345678, +254712345678, or 254112345678.',
+        ]);
+
+        $changedFields = [];
+        foreach (['name', 'email', 'phone'] as $field) {
+            if ($target->{$field} !== $validated[$field]) {
+                $changedFields[] = $field;
+                $target->{$field} = $validated[$field];
+            }
+        }
+
+        if ($changedFields !== []) {
+            DB::transaction(function () use ($target, $changedFields, $request, $audit): void {
+                $target->save();
+                $audit->record($request, 'staff.account_updated', $target, ['changed_fields' => $changedFields]);
+            });
+        }
+
+        return redirect()->route('admin.staff.show', $target)->with('status', 'Staff account details updated.');
     }
 
     public function approve(Request $request, int $userId, AuditLogger $audit): RedirectResponse

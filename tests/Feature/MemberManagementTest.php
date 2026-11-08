@@ -46,6 +46,66 @@ class MemberManagementTest extends TestCase
         $this->assertDatabaseCount('members', 0);
     }
 
+    public function test_registration_and_edit_accept_supported_kenyan_07_and_01_phone_formats(): void
+    {
+        $staff = User::factory()->create();
+        $formats = ['0712345601', '0112345602', '+254712345603', '254712345604', '+254112345605', '254112345606'];
+
+        foreach ($formats as $index => $phone) {
+            $memberNumber = 'US-PHONE-'.str_pad((string) $index, 2, '0', STR_PAD_LEFT);
+            $nationalId = '765432'.str_pad((string) $index, 2, '0', STR_PAD_LEFT);
+            $this->actingAs($staff)->post(route('members.store'), $this->validMember([
+                'member_number' => $memberNumber,
+                'national_id' => $nationalId,
+                'phone' => $phone,
+            ]))->assertRedirect();
+            $member = Member::where('member_number', $memberNumber)->firstOrFail();
+            $this->assertSame($phone, $member->phone);
+
+            $replacement = $index % 2 === 0 ? '0112345699' : '254112345699';
+            $this->actingAs($staff)->put(route('members.update', $member), $this->validMember([
+                'member_number' => $memberNumber,
+                'national_id' => $nationalId,
+                'phone' => $replacement,
+            ]))->assertRedirect(route('members.show', $member));
+            $this->assertSame($replacement, $member->fresh()->phone);
+        }
+    }
+
+    public function test_member_phone_input_accepts_supported_local_and_international_browser_formats(): void
+    {
+        $this->actingAs(User::factory()->create())->get(route('members.create'))->assertOk()
+            ->assertSee('pattern="(?:\\+?254|0)[17][0-9]{8}"', false)
+            ->assertSee('minlength="10"', false)
+            ->assertSee('maxlength="13"', false);
+    }
+
+    public function test_registration_rejects_unsupported_kenyan_phone_prefixes_and_lengths(): void
+    {
+        $staff = User::factory()->create();
+        foreach (['0812345678', '254812345678', '071234567', '+25411234567899'] as $index => $phone) {
+            $this->actingAs($staff)->from(route('members.create'))->post(route('members.store'), $this->validMember([
+                'member_number' => 'US-BAD-PHONE-'.$index,
+                'national_id' => '876543'.str_pad((string) $index, 2, '0', STR_PAD_LEFT),
+                'phone' => $phone,
+            ]))->assertRedirect(route('members.create'))->assertSessionHasErrors('phone');
+        }
+    }
+
+    public function test_member_edit_rejects_an_unsupported_kenyan_phone_prefix(): void
+    {
+        $staff = User::factory()->create();
+        $member = $this->createMember();
+
+        $this->actingAs($staff)->from(route('members.edit', $member))->put(route('members.update', $member), $this->validMember([
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+            'phone' => '0812345678',
+        ]))->assertRedirect(route('members.edit', $member))->assertSessionHasErrors('phone');
+
+        $this->assertSame('0712345678', $member->fresh()->phone);
+    }
+
     public function test_registration_accepts_a_member_who_is_exactly_18(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-11-08 12:00:00', config('app.timezone')));
@@ -332,6 +392,19 @@ class MemberManagementTest extends TestCase
 
         $this->actingAs($staff)->get(route('members.index', ['search' => 'US-002', 'status' => 'inactive']))
             ->assertOk()->assertSee('Peter Ouma')->assertDontSee('Amina Otieno');
+    }
+
+    public function test_mobile_members_listing_uses_a_page_specific_compact_layout(): void
+    {
+        $staff = User::factory()->create();
+
+        $this->actingAs($staff)->get(route('members.index'))->assertOk()
+            ->assertSee('class="members-index-page"', false)
+            ->assertSee('class="panel member-list-panel"', false);
+
+        $css = file_get_contents(public_path('css/app.css'));
+        $this->assertMatchesRegularExpression('/@media\\s*\\(max-width:\\s*520px\\)\\s*\\{[^}]*\\.members-index-page\\s*\\{[^}]*margin:\\s*-24px\\s+-18px\\s+-36px;[^}]*padding:\\s*18px\\s+10px\\s+16px;/s', $css);
+        $this->assertStringContainsString('.members-index-page .table-scroll { max-width: 100%; }', $css);
     }
 
     public function test_staff_can_open_member_registration_and_edit_forms(): void

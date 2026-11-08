@@ -338,6 +338,20 @@ class MemberPhaseThreeTest extends TestCase
         $this->assertArrayNotHasKey('csv_path', $batch->fresh()->summary);
     }
 
+    public function test_csv_import_accepts_valid_01_and_bare_international_254_phone_formats(): void
+    {
+        $csv = "member_number,full_name,national_id,phone,joined_at\n".
+            "US-CSV-01-01,Local Mobile,87654321,0112345678,2026-09-01\n".
+            "US-CSV-01-02,International Mobile,87654322,254112345678,2026-09-02\n";
+        $upload = UploadedFile::fake()->createWithContent('mobile-formats.csv', $csv);
+
+        $inspection = app(MemberCsvImportService::class)->inspect($upload->getRealPath());
+
+        $this->assertSame(2, $inspection['valid']);
+        $this->assertSame(0, $inspection['invalid']);
+        $this->assertSame(['0112345678', '254112345678'], array_column(array_column($inspection['valid_rows'], 'data'), 'phone'));
+    }
+
     public function test_csv_staging_failure_rolls_back_batch_audit_and_staged_file(): void
     {
         Storage::fake('local');

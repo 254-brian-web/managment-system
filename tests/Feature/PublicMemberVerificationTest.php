@@ -89,10 +89,12 @@ class PublicMemberVerificationTest extends TestCase
     {
         [$member] = $this->memberWithQr();
 
-        $response = $this->post(route('membership.status.submit'), [
+        $this->post(route('membership.status.submit'), [
             'member_number' => $member->member_number,
             'national_id' => $member->national_id,
-        ])->assertOk()
+        ])->assertRedirect(route('membership.status.form'));
+
+        $response = $this->get(route('membership.status.form'))->assertOk()
             ->assertSee('Membership verified')
             ->assertSee('Membership status: <span class="public-status-badge status-active">Active</span>', false)
             ->assertSee('Full name: <strong>'.$member->full_name.'</strong>', false)
@@ -135,6 +137,89 @@ class PublicMemberVerificationTest extends TestCase
             ->assertDontSee($member->national_id)->assertDontSee($member->phone)->assertDontSee($member->email);
     }
 
+    public function test_successful_manual_verification_is_one_time_and_refresh_returns_to_blank_form(): void
+    {
+        [$member] = $this->memberWithQr();
+        $response = $this->post(route('membership.status.submit'), [
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+        ])->assertRedirect(route('membership.status.form'));
+
+        $sessionVerification = session('public_member_status_flash');
+        $this->assertSame($member->id, $sessionVerification['member_id']);
+        $this->assertArrayNotHasKey('national_id', $sessionVerification);
+        $this->assertArrayNotHasKey('member_number', $sessionVerification);
+        $this->assertArrayHasKey('expires_at', $sessionVerification);
+        $this->assertArrayNotHasKey('public_member_status_verification', session()->all());
+        $response = $this->get(route('membership.status.form'))->assertOk()
+            ->assertSee('Membership verified')->assertSee($member->full_name)
+            ->assertSee('View Membership Card')->assertSee('Download Membership Card')
+            ->assertDontSee($member->national_id);
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+        $this->assertStringContainsString('private', (string) $response->headers->get('Cache-Control'));
+        $this->assertArrayNotHasKey('public_member_status_flash', session()->all());
+        preg_match('~href="([^"]*/membership-status/card/\d+\?[^"]+)"~', $response->getContent(), $firstCardLink);
+        $this->assertNotEmpty($firstCardLink[1] ?? null);
+
+        $refreshed = $response;
+        preg_match('~href="([^"]*/membership-status/card/\d+\?[^"]+)"~', $refreshed->getContent(), $refreshedCardLink);
+        $this->assertSame(html_entity_decode($firstCardLink[1], ENT_QUOTES | ENT_HTML5), html_entity_decode($refreshedCardLink[1], ENT_QUOTES | ENT_HTML5));
+
+        $cardPage = $this->get(html_entity_decode($refreshedCardLink[1], ENT_QUOTES | ENT_HTML5))->assertOk();
+        $this->assertStringContainsString(route('membership.status.form'), $cardPage->getContent());
+        $blank = $this->get(route('membership.status.form'))->assertOk()
+            ->assertSee('Enter the member number and national ID')
+            ->assertSee('Check status')->assertDontSee($member->full_name)
+            ->assertDontSee($member->member_number)->assertDontSee($member->national_id);
+        $this->assertStringContainsString('no-store', (string) $blank->headers->get('Cache-Control'));
+        $this->assertStringContainsString('private', (string) $blank->headers->get('Cache-Control'));
+        $this->get(route('membership.status.form'))->assertOk()
+            ->assertSee('Enter the member number and national ID')
+            ->assertDontSee($member->full_name);
+    }
+
+    public function test_public_verification_flash_expires_and_revoked_qr_is_not_displayed(): void
+    {
+        [$member] = $this->memberWithQr();
+        $this->post(route('membership.status.submit'), [
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+        ])->assertRedirect(route('membership.status.form'));
+
+        $this->travel(11)->minutes();
+        $this->get(route('membership.status.form'))->assertOk()
+            ->assertSee('Check status')->assertDontSee('Membership verified')
+            ->assertDontSee($member->full_name);
+        $this->travelBack();
+
+        $this->post(route('membership.status.submit'), [
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+        ])->assertRedirect(route('membership.status.form'));
+        $member->qrCode()->update(['revoked_at' => now()]);
+        $this->get(route('membership.status.form'))->assertOk()
+            ->assertSee('We could not verify these details. Check them and try again.')
+            ->assertDontSee($member->full_name)->assertDontSee('Membership status:')
+            ->assertDontSee('/membership-status/card/');
+    }
+
+    public function test_invalid_credentials_clear_a_previous_public_verification_session(): void
+    {
+        [$member] = $this->memberWithQr();
+        $this->post(route('membership.status.submit'), [
+            'member_number' => $member->member_number,
+            'national_id' => $member->national_id,
+        ])->assertRedirect(route('membership.status.form'));
+
+        $this->post(route('membership.status.submit'), [
+            'member_number' => $member->member_number,
+            'national_id' => '87654321',
+        ])->assertOk()->assertSee('We could not verify these details. Check them and try again.')
+            ->assertDontSee($member->full_name)->assertDontSee('Membership status:');
+        $this->get(route('membership.status.form'))->assertOk()
+            ->assertSee('Check status')->assertDontSee($member->full_name);
+    }
+
     public function test_public_card_urls_require_a_valid_signature_and_expire(): void
     {
         [$member] = $this->memberWithQr();
@@ -144,7 +229,8 @@ class PublicMemberVerificationTest extends TestCase
         $this->post(route('membership.status.submit'), [
             'member_number' => $member->member_number,
             'national_id' => $member->national_id,
-        ])->assertOk();
+        ])->assertRedirect(route('membership.status.form'));
+        $response = $this->get(route('membership.status.form'))->assertOk();
 
         $expiredViewUrl = URL::temporarySignedRoute(
             'public.membership.card.show',
@@ -160,7 +246,8 @@ class PublicMemberVerificationTest extends TestCase
         $response = $this->post(route('membership.status.submit'), [
             'member_number' => $member->member_number,
             'national_id' => $member->national_id,
-        ])->assertOk();
+        ])->assertRedirect(route('membership.status.form'));
+        $response = $this->get(route('membership.status.form'))->assertOk();
         preg_match_all('~href="([^\"]*/membership-status/card/\d+(?:/download)?\?[^\"]+)"~', $response->getContent(), $cardLinks);
         $this->assertCount(2, $cardLinks[1]);
 
@@ -177,7 +264,8 @@ class PublicMemberVerificationTest extends TestCase
         $response = $this->post(route('membership.status.submit'), [
             'member_number' => $member->member_number,
             'national_id' => $member->national_id,
-        ])->assertOk()->assertSee('status-inactive');
+        ])->assertRedirect(route('membership.status.form'));
+        $response = $this->get(route('membership.status.form'))->assertOk()->assertSee('status-inactive');
         preg_match('~href="([^\"]*/membership-status/card/\d+\?[^\"]+)"~', $response->getContent(), $cardLink);
         $this->assertNotEmpty($cardLink[1] ?? null);
 
@@ -195,7 +283,9 @@ class PublicMemberVerificationTest extends TestCase
         $this->post(route('membership.status.submit'), [
             'member_number' => $member->member_number,
             'national_id' => $member->national_id,
-        ])->assertOk()
+        ])->assertRedirect(route('membership.status.form'));
+
+        $this->get(route('membership.status.form'))->assertOk()
             ->assertSee('Membership status: <span class="public-status-badge status-inactive">Inactive</span>', false)
             ->assertDontSee($member->national_id);
     }
@@ -269,7 +359,9 @@ class PublicMemberVerificationTest extends TestCase
         $this->post(route('membership.status.submit'), [
             'member_number' => $member->member_number,
             'national_id' => $member->national_id,
-        ])->assertOk()
+        ])->assertRedirect(route('membership.status.form'));
+
+        $this->get(route('membership.status.form'))->assertOk()
             ->assertSee('Membership verified')
             ->assertSee('Membership status: <span class="public-status-badge status-active">Active</span>', false)
             ->assertSee('Full name: <strong>'.$member->full_name.'</strong>', false);

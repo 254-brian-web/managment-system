@@ -78,6 +78,8 @@ Route::middleware(['session.timeout', 'auth', 'role:admin'])->prefix('admin')->n
     Route::put('/account/settings/password', [AccountSettingsController::class, 'updatePassword'])->name('account.settings.password');
     Route::get('/staff', [StaffApprovalController::class, 'index'])->name('staff.index');
     Route::post('/staff/{userId}/approve', [StaffApprovalController::class, 'approve'])->name('staff.approve');
+    Route::get('/staff/{userId}/edit', [StaffApprovalController::class, 'edit'])->whereNumber('userId')->name('staff.edit');
+    Route::put('/staff/{userId}', [StaffApprovalController::class, 'update'])->whereNumber('userId')->name('staff.update');
     Route::get('/staff/{userId}', [StaffApprovalController::class, 'show'])->name('staff.show');
     Route::patch('/staff/{userId}/deactivate', [StaffApprovalController::class, 'deactivate'])->name('staff.deactivate');
     Route::patch('/staff/{userId}/reactivate', [StaffApprovalController::class, 'reactivate'])->name('staff.reactivate');

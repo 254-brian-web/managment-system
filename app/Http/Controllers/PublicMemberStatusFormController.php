@@ -3,20 +3,37 @@
 namespace App\Http\Controllers;
 
 use App\Models\Member;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Facades\Validator;
 
 class PublicMemberStatusFormController extends Controller
 {
-    public function show(): Response
+    public function show(Request $request): Response
     {
+        // Clear persistent result data from the older flow; only the one-time flash below is used.
+        $request->session()->forget('public_member_status_verification');
+        $verification = $request->session()->pull('public_member_status_flash');
+        if (is_array($verification) && isset($verification['member_id'], $verification['expires_at'])) {
+            $expiresAt = CarbonImmutable::createFromTimestamp((int) $verification['expires_at'], config('app.timezone'));
+            if ($expiresAt->isFuture()) {
+                $member = Member::query()->find($verification['member_id']);
+                if ($member && $member->qrCodes()->whereNull('revoked_at')->exists()) {
+                    return $this->verifiedPage($member, $expiresAt);
+                }
+                return $this->page(['result' => 'failure']);
+            }
+        }
+
         return $this->page(['result' => null]);
     }
 
-    public function submit(Request $request): Response
+    public function submit(Request $request): Response|RedirectResponse
     {
+        $request->session()->forget(['public_member_status_verification', 'public_member_status_flash']);
         $validator = Validator::make($request->all(), [
             'member_number' => ['required', 'string', 'max:32'],
             'national_id' => ['required', 'string', 'regex:/^\d{7,8}$/'],
@@ -45,10 +62,20 @@ class PublicMemberStatusFormController extends Controller
             return $this->page(['result' => 'failure']);
         }
 
+        $cardExpiresAt = CarbonImmutable::now(config('app.timezone'))->addMinutes(10);
+        $request->session()->flash('public_member_status_flash', [
+            'member_id' => $member->id,
+            'expires_at' => $cardExpiresAt->getTimestamp(),
+        ]);
+
+        return redirect()->route('membership.status.form');
+    }
+
+    private function verifiedPage(Member $member, CarbonImmutable $cardExpiresAt): Response
+    {
         $status = in_array($member->status, ['active', 'inactive'], true)
             ? $member->status
             : 'unavailable';
-        $cardExpiresAt = now(config('app.timezone'))->addMinutes(10);
 
         return $this->page([
             'result' => 'success',

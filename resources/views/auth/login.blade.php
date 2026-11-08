@@ -28,8 +28,8 @@
             <form method="POST" action="{{ route('login.store') }}" class="form-stack">
                 @csrf
                 <div class="field">
-                    <label for="login">Email or username</label>
-                    <input id="login" name="login" type="text" value="{{ old('login') }}" autocomplete="username" required autofocus aria-invalid="{{ $errors->has('login') ? 'true' : 'false' }}">
+                    <label for="login">Email Address</label>
+                    <input id="login" name="login" type="email" value="{{ old('login') }}" autocomplete="email" required autofocus aria-invalid="{{ $errors->has('login') ? 'true' : 'false' }}">
                     @error('login')<p class="field-error">{{ $message }}</p>@enderror
                 </div>
                 <div class="field">

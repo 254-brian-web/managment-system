@@ -123,6 +123,10 @@ class MemberIntelligenceTest extends TestCase
             'full_name' => "  AMINA\t  OTIENO ", 'email' => ' shared.contact@EXAMPLE.test ',
             'phone' => '+254712345678',
         ]);
+        $third = $this->createMember([
+            'member_number' => 'US-9103', 'national_id' => '19101012',
+            'full_name' => 'Brian Odhiambo', 'phone' => '254712345678',
+        ]);
 
         $response = $this->actingAs(User::factory()->create())
             ->get(route('members.intelligence'))
@@ -132,19 +136,38 @@ class MemberIntelligenceTest extends TestCase
             ->assertSee('Possible name matches')
             ->assertSee(route('members.show', $first))
             ->assertSee(route('members.show', $second))
+            ->assertSee(route('members.show', $third))
             ->assertDontSee('Shared.Contact@example.test')
             ->assertDontSee('0712345678')
+            ->assertDontSee('254712345678')
             ->assertDontSee('+254712345678');
 
         $response->assertViewHas('email_duplicates', fn ($groups): bool => $groups->count() === 1 && $groups->first()->count() === 2);
-        $response->assertViewHas('phone_duplicates', fn ($groups): bool => $groups->count() === 1 && $groups->first()->count() === 2);
+        $response->assertViewHas('phone_duplicates', fn ($groups): bool => $groups->count() === 1 && $groups->first()->count() === 3);
         $response->assertViewHas('possible_name_matches', fn ($groups): bool => $groups->count() === 1 && $groups->first()->count() === 2);
 
         $this->assertSame('Shared.Contact@example.test', $first->fresh()->email);
         $this->assertSame(' shared.contact@EXAMPLE.test ', $second->fresh()->email);
         $this->assertSame('0712345678', $first->fresh()->phone);
         $this->assertSame('+254712345678', $second->fresh()->phone);
+        $this->assertSame('254712345678', $third->fresh()->phone);
         $this->assertSame("  AMINA\t  OTIENO ", $second->fresh()->full_name);
+    }
+
+    public function test_01_phone_formats_are_normalized_across_local_and_international_prefixes(): void
+    {
+        foreach (['0112345678', '+254112345678', '254112345678'] as $index => $phone) {
+            $this->createMember([
+                'member_number' => 'US-PHONE-01-'.$index,
+                'national_id' => '765432'.str_pad((string) $index, 2, '0', STR_PAD_LEFT),
+                'phone' => $phone,
+            ]);
+        }
+
+        $response = $this->actingAs(User::factory()->create())->get(route('members.intelligence'))->assertOk();
+        $response->assertViewHas('phone_duplicates', fn ($groups): bool =>
+            $groups->count() === 1 && $groups->first()->count() === 3
+        );
     }
 
     public function test_blank_contacts_and_names_are_ignored_in_normalized_matching(): void

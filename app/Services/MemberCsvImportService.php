@@ -55,7 +55,7 @@ class MemberCsvImportService
                     'member_number' => ['required', 'string', 'max:32'],
                     'full_name' => ['required', 'string', 'max:255'],
                     'national_id' => ['required', 'regex:/^\d{7,8}$/'],
-                    'phone' => ['required', 'regex:/^(?:\+254|0)[17]\d{8}$/', 'max:13'],
+                    'phone' => ['required', 'regex:/^(?:(?:\+?254)|0)[17]\d{8}$/', 'max:13'],
                     'email' => ['nullable', 'email:rfc', 'max:255'],
                     'date_of_birth' => ['nullable', 'date', 'before_or_equal:today'],
                     'gender' => ['nullable', 'string', 'max:20'],

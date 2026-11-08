@@ -295,6 +295,11 @@ h2 { margin-bottom: 3px; font-size: 16px; line-height: 1.4; }
     .confirm-import { align-items: flex-start; flex-direction: column; }
     .import-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@media (max-width: 520px) {
+    .members-index-page { margin: -24px -18px -36px; padding: 18px 10px 16px; }
+    .members-index-page .member-list-panel { padding: 14px; }
+    .members-index-page .table-scroll { max-width: 100%; }
+}
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }

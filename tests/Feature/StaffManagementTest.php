@@ -23,13 +23,108 @@ class StaffManagementTest extends TestCase
         ]);
         $other = User::factory()->create(['name' => 'Other Person', 'email' => 'other@example.test']);
 
-        $this->actingAs($admin)->get(route('admin.staff.index', ['search' => 'samira.staff', 'status' => 'active']))
-            ->assertOk()->assertSee('Samira Example')->assertSee('samira.staff')->assertSee('samira@example.test')
-            ->assertSee('Directory Admin')->assertDontSee('other@example.test');
+        $this->actingAs($admin)->get(route('admin.staff.index', ['search' => 'samira@example.test', 'status' => 'active']))
+            ->assertOk()->assertSee('Samira Example')->assertSee('samira@example.test')
+            ->assertSee('Directory Admin')->assertDontSee('other@example.test')->assertDontSee('Username')->assertDontSee('samira.staff');
 
         $this->actingAs($admin)->get(route('admin.staff.show', $staff))
-            ->assertOk()->assertSee('samira.staff')->assertSee('Account and approval history')
+            ->assertOk()->assertSee('samira@example.test')->assertSee('Account and approval history')
+            ->assertSee('Edit details')->assertDontSee('Username')->assertDontSee('samira.staff')
             ->assertDontSee($staff->password)->assertDontSee($staff->remember_token ?? 'REMEMBER_TOKEN_VALUE');
+    }
+
+    public function test_administrator_can_edit_staff_contact_details_without_changing_role_or_account_state(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $staff = User::factory()->create([
+            'role' => 'staff', 'status' => 'active', 'approved_by' => $admin->id, 'approved_at' => now(),
+            'name' => 'Original Staff', 'email' => 'original@example.test', 'phone' => '0712345678',
+        ]);
+
+        $this->actingAs($admin)->get(route('admin.staff.edit', $staff))
+            ->assertOk()->assertSee('Edit staff account')->assertSee('Role: Staff')
+            ->assertDontSee('username')->assertDontSee('name="role"', false)->assertDontSee('name="status"', false);
+
+        $this->actingAs($admin)->put(route('admin.staff.update', $staff), [
+            'name' => 'Updated Staff', 'email' => ' UPDATED@example.test ', 'phone' => '+254712345678',
+            'role' => 'admin', 'status' => 'inactive', 'approved_at' => null, 'approved_by' => null,
+        ])->assertRedirect(route('admin.staff.show', $staff))
+            ->assertSessionHas('status', 'Staff account details updated.');
+
+        $staff->refresh();
+        $this->assertSame('Updated Staff', $staff->name);
+        $this->assertSame('updated@example.test', $staff->email);
+        $this->assertSame('+254712345678', $staff->phone);
+        $this->assertSame('staff', $staff->role);
+        $this->assertSame('active', $staff->status);
+        $this->assertSame($admin->id, $staff->approved_by);
+        $this->assertNotNull($staff->approved_at);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'staff.account_updated', 'user_id' => $admin->id,
+            'record_type' => User::class, 'record_id' => $staff->id,
+        ]);
+    }
+
+    public function test_staff_edit_rejects_invalid_and_duplicate_emails_and_invalid_existing_fields(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $staff = User::factory()->create(['role' => 'staff']);
+        $other = User::factory()->create(['email' => 'taken@example.test']);
+
+        $this->actingAs($admin)->put(route('admin.staff.update', $staff), [
+            'name' => 'Valid Name', 'email' => strtoupper($other->email), 'phone' => '0712345678',
+        ])->assertSessionHasErrors('email');
+
+        $this->actingAs($admin)->put(route('admin.staff.update', $staff), [
+            'name' => '', 'email' => 'not-an-email', 'phone' => '123',
+        ])->assertSessionHasErrors(['name', 'email', 'phone']);
+
+        $this->assertSame('staff', $staff->fresh()->role);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'staff.account_updated', 'record_id' => $staff->id]);
+    }
+
+    public function test_staff_edit_accepts_member_local_and_international_kenyan_phone_formats(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $staff = User::factory()->create(['role' => 'staff', 'phone' => '0712345678']);
+
+        foreach (['0712345678', '0112345678', '+254712345678', '+254112345678', '254712345678', '254112345678'] as $phone) {
+            $this->actingAs($admin)->put(route('admin.staff.update', $staff), [
+                'name' => $staff->name, 'email' => $staff->email, 'phone' => $phone,
+            ])->assertRedirect(route('admin.staff.show', $staff))->assertSessionHasNoErrors();
+
+            $this->assertSame($phone, $staff->fresh()->phone);
+        }
+    }
+
+    public function test_staff_edit_rejects_unsupported_kenyan_phone_prefixes_and_lengths(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $staff = User::factory()->create(['role' => 'staff', 'phone' => '0712345678']);
+
+        foreach (['0812345678', '071234567', '07123456789', '+254812345678', '+2541123456789'] as $phone) {
+            $this->actingAs($admin)->put(route('admin.staff.update', $staff), [
+                'name' => $staff->name, 'email' => $staff->email, 'phone' => $phone,
+            ])->assertSessionHasErrors('phone');
+            $this->assertSame('0712345678', $staff->fresh()->phone);
+        }
+    }
+
+    public function test_only_administrators_can_open_or_submit_staff_edit(): void
+    {
+        $staffAdmin = User::factory()->create(['role' => 'staff', 'status' => 'active']);
+        $target = User::factory()->create(['role' => 'staff']);
+
+        $this->get(route('admin.staff.edit', $target))->assertRedirect(route('login'));
+        $this->put(route('admin.staff.update', $target), [])->assertRedirect(route('login'));
+        $this->actingAs($staffAdmin)->get(route('admin.staff.edit', $target))->assertForbidden();
+        $this->actingAs($staffAdmin)->put(route('admin.staff.update', $target), [])->assertForbidden();
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'status' => 'pending']))
+            ->get(route('admin.staff.edit', $target))->assertForbidden();
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->get(route('admin.staff.edit', User::factory()->create(['role' => 'admin'])))->assertNotFound();
+
+        $this->assertSame('staff', $target->fresh()->role);
     }
 
     public function test_staff_directory_paginates_accounts(): void

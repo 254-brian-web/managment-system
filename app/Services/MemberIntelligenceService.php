@@ -178,10 +178,12 @@ class MemberIntelligenceService
             return null;
         }
 
-        // These are precisely the two Kenyan mobile formats accepted by member validation.
-        if (preg_match('/^(?:\+254|0)[17]\d{8}$/', $value) === 1) {
+        // Normalize every accepted local or international Kenyan mobile format to local form.
+        if (preg_match('/^(?:(?:\+?254)|0)[17]\d{8}$/', $value) === 1) {
             if (str_starts_with($value, '+254')) {
                 $value = '0'.substr($value, 4);
+            } elseif (str_starts_with($value, '254')) {
+                $value = '0'.substr($value, 3);
             }
 
             return 'validated:'.$value;

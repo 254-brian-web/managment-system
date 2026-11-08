@@ -23,6 +23,7 @@
                         <a class="button button-secondary" href="{{ $cardDownloadUrl }}">Download Membership Card</a>
                     </div>
                 </div>
+                <p class="auth-footnote"><a href="{{ route('membership.status.form') }}">Verify another membership</a></p>
             @else
                 <div class="eyebrow">PUBLIC MEMBER CHECK</div>
                 <h1 id="public-status-title">Verify membership</h1>
