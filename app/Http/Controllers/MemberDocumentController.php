@@ -14,7 +14,6 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Throwable;
 
 class MemberDocumentController extends Controller
@@ -65,7 +64,7 @@ class MemberDocumentController extends Controller
         ]);
     }
 
-    public function preview(Member $member, Document $document): BinaryFileResponse
+    public function preview(Member $member, Document $document): StreamedResponse
     {
         Gate::authorize('viewDocument', $member);
         abort_unless($document->member_id === $member->id && $this->isSafePath($member, $document), 404);
@@ -79,12 +78,11 @@ class MemberDocumentController extends Controller
         $disk = Storage::disk('local');
         abort_unless($disk->exists($document->storage_path), 404);
 
-        return response()->file($disk->path($document->storage_path), [
+        return $disk->response($document->storage_path, basename($document->original_name), [
             'Content-Type' => $mimeType,
-            'Content-Disposition' => 'inline',
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
-        ]);
+        ], 'inline');
     }
 
     public function destroy(Member $member, Document $document, AuditLogger $audit): RedirectResponse

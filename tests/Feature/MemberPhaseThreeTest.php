@@ -82,7 +82,7 @@ class MemberPhaseThreeTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'member.document_downloaded', 'record_id' => $member->id]);
     }
 
-    public function test_member_documents_render_as_readable_mobile_cards_and_images_can_be_previewed(): void
+    public function test_member_documents_render_with_download_delete_and_authorized_image_preview(): void
     {
         Storage::fake('local');
         $staff = User::factory()->create();
@@ -97,13 +97,46 @@ class MemberPhaseThreeTest extends TestCase
             ->assertSee('documents-table', false)
             ->assertSee('data-label="Document"', false)
             ->assertSee('Preview image')
+            ->assertSee('Download')
+            ->assertSee('Delete')
             ->assertSee('data-confirm="Delete this document permanently?', false);
         $this->assertStringContainsString('.documents-table td::before', file_get_contents(public_path('css/app.css')));
-
-        $this->get(route('members.documents.preview', [$member, $document]))
-            ->assertOk()
+        $this->assertTrue(\Illuminate\Support\Facades\Route::has('members.documents.preview'));
+        $preview = $this->get(route('members.documents.preview', [$member, $document]))->assertOk()
             ->assertHeader('Content-Type', 'image/png')
-            ->assertHeader('Content-Disposition', 'inline');
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+        $cacheDirectives = array_map('trim', explode(',', $preview->headers->get('Cache-Control')));
+        sort($cacheDirectives);
+        $this->assertSame(['no-store', 'private'], $cacheDirectives);
+        $this->assertStringStartsWith('inline', $preview->headers->get('Content-Disposition'));
+        $this->get(route('members.documents.download', [$member, $document]))->assertOk();
+    }
+
+    public function test_document_preview_is_authorized_private_and_only_serves_existing_images(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create();
+        $pending = User::factory()->create(['status' => 'pending', 'approved_at' => null]);
+        $member = $this->createMember();
+
+        $this->actingAs($staff)->post(route('members.documents.store', $member), [
+            'document' => UploadedFile::fake()->create('member-photo.jpg', 20, 'image/jpeg'),
+        ])->assertRedirect();
+        $image = $member->documents()->firstOrFail();
+
+        $this->actingAs($pending)->get(route('members.documents.preview', [$member, $image]))->assertForbidden();
+        $this->actingAs($staff)->get(route('members.documents.preview', [$member, $image]))->assertOk();
+        $otherMember = $this->createMember(['member_number' => 'US-0002', 'national_id' => '87654321']);
+        $this->actingAs($staff)->get(route('members.documents.preview', [$otherMember, $image]))->assertNotFound();
+
+        Storage::disk('local')->delete($image->storage_path);
+        $this->actingAs($staff)->get(route('members.documents.preview', [$member, $image]))->assertNotFound();
+
+        $this->actingAs($staff)->post(route('members.documents.store', $member), [
+            'document' => UploadedFile::fake()->create('identity.pdf', 20, 'application/pdf'),
+        ])->assertRedirect();
+        $pdf = $member->documents()->where('original_name', 'identity.pdf')->firstOrFail();
+        $this->actingAs($staff)->get(route('members.documents.preview', [$member, $pdf]))->assertNotFound();
     }
 
     public function test_document_upload_validates_file_type_and_role(): void
