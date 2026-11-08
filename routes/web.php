@@ -16,6 +16,7 @@ use App\Http\Controllers\MemberCardController;
 use App\Http\Controllers\MemberDocumentController;
 use App\Http\Controllers\MemberImportController;
 use App\Http\Controllers\MemberIntelligenceController;
+use App\Http\Controllers\DuplicateReviewController;
 use App\Http\Controllers\MemberQrCodeController;
 use App\Http\Controllers\PublicMemberVerificationController;
 use Illuminate\Support\Facades\Auth;
@@ -81,6 +82,11 @@ Route::middleware(['session.timeout', 'auth', 'role:admin,staff'])->group(functi
     Route::post('/members/import', [MemberImportController::class, 'store'])->name('members.import.store');
     Route::get('/members/import/{batch}', [MemberImportController::class, 'show'])->name('members.import.show');
     Route::post('/members/import/{batch}/confirm', [MemberImportController::class, 'confirm'])->name('members.import.confirm');
+    Route::get('/members/duplicate-review', [DuplicateReviewController::class, 'index'])->name('members.duplicate-review.index');
+    Route::post('/members/duplicate-review/{memberOne}/{memberTwo}/{matchType}/review', [DuplicateReviewController::class, 'markReviewed'])
+        ->whereNumber('memberOne')->whereNumber('memberTwo')
+        ->where('matchType', 'member_number|national_id|email|phone|full_name')
+        ->name('members.duplicate-review.mark-reviewed');
     Route::get('/members/intelligence', MemberIntelligenceController::class)->name('members.intelligence');
     Route::get('/members/intelligence/export', [MemberIntelligenceController::class, 'export'])->name('members.intelligence.export');
     Route::get('/members/export', [MemberController::class, 'export'])->name('members.export');

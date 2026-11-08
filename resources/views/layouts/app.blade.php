@@ -26,9 +26,9 @@
             @endif
             @if(auth()->user()->isApproved() && in_array(auth()->user()->role, ['admin', 'staff'], true))
                 <a class="nav-link {{ request()->routeIs('members.intelligence') ? 'is-active' : '' }}" href="{{ route('members.intelligence') }}"><span class="nav-icon">!</span>Member Intelligence</a>
+                <a class="nav-link {{ request()->routeIs('members.duplicate-review.*') ? 'is-active' : '' }}" href="{{ route('members.duplicate-review.index') }}"><span class="nav-icon">D</span>Duplicate Review</a>
             @endif
             @if(auth()->user()->isAdministrator())
-                <span class="nav-link is-disabled" aria-disabled="true"><span class="nav-icon">D</span>Duplicate Review</span>
                 <a class="nav-link {{ request()->routeIs('admin.staff.*') ? 'is-active' : '' }}" href="{{ route('admin.staff.index') }}"><span class="nav-icon">S</span>Staff Management</a>
                 <a class="nav-link {{ request()->routeIs('admin.account.settings*') ? 'is-active' : '' }}" href="{{ route('admin.account.settings') }}"><span class="nav-icon">A</span>Account Settings</a>
             @endif
